@@ -1,4 +1,4 @@
-import { detailed, detailedRender } from "./detailed/settings.js";
+import { detailed, detailedRender, hairSwatch } from "./detailed/settings.js";
 import { fabricKey, readProjectIds } from "./asset-ids.js";
 import { identifyBuild } from "./export-identity.js";
 import { bald, normalizeHair } from "./hair.js";
@@ -508,13 +508,14 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
     lib.fabricVersion === 2 && lib.solar?.[file]
       ? load(lib.solar[file])
       : celFabric(original ?? (await load("pieces/" + file)));
+  const color = hairSwatch(lib.hair, p.hair);
   const fitted = await pieces(
     readAvatar(assembled),
     p,
     rig,
     load,
     fabricMap,
-    lib.hair.find((h) => h.label === p.hair)?.color,
+    color?.color,
   );
   const model = readAvatar(fitted.packed || assembled.slice()),
     { doc } = model;
@@ -546,13 +547,12 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   // Use the same neutral face/body pair as the fantasy palette, keeping
   // the selected swatch for switching back. Key every intermediate map
   // by the actual override so changing skin never reuses an old neck.
-  const customSkin = isDetailed && p.detailed.skinColor;
+  const customSkin = p.skinColor || (isDetailed && p.detailed.skinColor);
   const skinKey = customSkin || p.tone;
   const lip = imported ? "" :
     isDetailed && p.detailed.makeup && p.detailed.makeup.finish !== "base" ? naturalLip : p.lip;
   const changes = fitted.maps || new Map(),
-    skin = customSkin ? { ...skinFor(lib, 8), color: customSkin, fantasy: true } : skinFor(lib, p.tone),
-    color = lib.hair.find((h) => h.label === p.hair);
+    skin = customSkin ? { ...skinFor(lib, 8), color: customSkin, fantasy: true } : skinFor(lib, p.tone);
   for (const [i, m] of doc.materials.entries()) {
     if (!m.pbrMetallicRoughness?.baseColorTexture) {
       shadeMaterial(m, shading, anime);
@@ -870,6 +870,6 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   const packed = packAvatar(doc, chunks, length, portrait);
   const result = changes.size ? replaceTextures(packed, changes) : packed;
   if (isDetailed) return runtime.compact(result);
-  if (p.build === "PS2") return ps2Avatar(result, p, imageAt);
+  if (p.build === "PS2") return ps2Avatar(result, { ...p, hair: color?.label ?? p.hair }, imageAt);
   return p.build === "Chibi" ? mobileAvatar(result) : result;
 }

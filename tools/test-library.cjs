@@ -15,7 +15,7 @@ module.exports = async function testLibrary(page) {
     assert(doc.materials.some(m => m.extensions?.VRMC_materials_mtoon));
     assert.equal(doc.asset.extras.mazatBuild, style);
     if (style === "AnimeDetailed") assert.equal(doc.asset.extras.mazatHybrid.name, "AAA Anime");
-    return file.suggestedFilename();
+    return { file, doc };
   };
 
   await page.waitForSelector("#gallery .card");
@@ -29,7 +29,7 @@ module.exports = async function testLibrary(page) {
     await ready();
     const recipe = fromTemplate(t.id);
     assert.equal(await page.inputValue("#name"), recipe.name);
-    assert.equal(await exportModel(recipe.build), recipe.name + ".vrm");
+    assert.equal((await exportModel(recipe.build)).file.suggestedFilename(), recipe.name + ".vrm");
     console.log("Exported", t.name, recipe.build);
     await page.click("#home");
   }
@@ -89,6 +89,38 @@ module.exports = async function testLibrary(page) {
     await btn.click();
     await ready();
   }
+  // Keep palettes as the first choice. Scrubbing the spectrum should not
+  // rebuild on every tick or create a long trail of individual undo steps.
+  await page.click('[data-tab="Hair"]');
+  const dye = page.getByLabel("Hair color · Hex color", { exact:true });
+  const tips = page.getByLabel("Dyed tips · Hex color", { exact:true });
+  const before = await dye.inputValue();
+  const picker = page.getByRole("button", {name:"Custom · Hair color", exact:true});
+  const modal = page.locator("dialog.color-dialog[open]");
+  assert.equal(await page.locator(".hair-colors:not(.detail-tips) [aria-pressed=true]").count(), 1);
+  await picker.click();
+  await modal.getByRole("slider", { name:"Hue" }).fill("203");
+  await modal.getByRole("button", {name:"Cancel"}).click();
+  assert.equal(await dye.inputValue(), before);
+  await picker.click();
+  await modal.getByRole("slider", {name:"Hue"}).fill("192");
+  await modal.getByRole("slider", {name:"Saturation"}).fill("72");
+  await modal.getByRole("slider", {name:"Brightness"}).fill("68");
+  assert.equal(await modal.getByLabel("Hex color").inputValue(), "#3194ad");
+  assert.equal(await dye.inputValue(), before);
+  await modal.getByRole("button", {name:"Apply"}).click();
+  await ready();
+  assert.equal(await dye.inputValue(), "#3194ad");
+  await page.click("#undo");
+  await ready();
+  assert.equal(await dye.inputValue(), before);
+  await page.click("#redo");
+  await ready();
+  await tips.fill("19B2D4");
+  await tips.press("Enter");
+  await ready();
+  assert.equal(await tips.inputValue(), "#19b2d4");
+  await page.click('[data-tab="Clothes"]');
   await page.locator(".slot-tabs").getByRole("button", {name:"Hats"}).click();
   await page.locator(".hat-grid").getByRole("button", {name:"Feather beret"}).click();
   await ready();
@@ -99,7 +131,8 @@ module.exports = async function testLibrary(page) {
   await ready();
   await page.click('[data-tab="Face"]');
   const brows = page.locator(".brow-colors");
-  const hex = brows.locator("input");
+  const hex = page.getByLabel("Custom eyebrow hex color");
+  assert.equal(await hex.inputValue(), "#3194ad");
   assert.equal(await brows.locator("[aria-pressed=true]").innerText(), "Match hair");
   await brows.getByRole("button", {name:"Dark Brown", exact:true}).click();
   await ready();
@@ -120,23 +153,45 @@ module.exports = async function testLibrary(page) {
   assert.equal(project.hat, "beret");
   assert.equal(project.hatColors.secondary, "#342a65");
   assert.equal(project.browColor, "#a26439");
+  assert.equal(project.hair, "#3194ad");
+  assert.equal(project.detailed.tips, "#19b2d4");
   assert.notDeepEqual(project.locks,fromTemplate("mika").locks);
   assert.notDeepEqual(project.wear,fromTemplate("mika").wear);
   await page.click("#home");
   await page.setInputFiles("#file", { name:save.suggestedFilename(),buffer,mimeType:"application/json" });
   await ready();
+  await page.click('[data-tab="Hair"]');
+  assert.equal(await dye.inputValue(), "#3194ad");
+  assert.equal(await tips.inputValue(), "#19b2d4");
   await page.click('[data-tab="Face"]');
   assert.equal(await hex.inputValue(), "#a26439");
   await page.click('[data-tab="Clothes"]');
   await page.locator(".slot-tabs").getByRole("button", {name:"Hats"}).click();
   await page.locator(".dye-tabs").getByRole("button", {name:"Secondary"}).click();
   assert.equal(await trim.inputValue(), "#342a65");
-  await exportModel("AnimeDetailed");
+  const { file: vrm, doc } = await exportModel("AnimeDetailed");
+  const imported = fs.readFileSync(await vrm.path());
+  const metadata = doc.asset.extras.mazatHair;
+  assert.equal(metadata.color, "#3194ad");
+  assert.equal(metadata.tips, "#19b2d4");
   await page.click("#home");
   await page.click("#saved .remove-recent");
   await page.click("#confirm-remove");
   await page.waitForSelector("#recent", {state:"hidden"});
   console.log("Hair, hats, wardrobe and brow edits, project reopen and export passed");
+
+  // An imported VRM can have a custom tone before any swatch has been
+  // selected. The worker still needs the neutral skin texture in that case.
+  await page.setInputFiles("#file", { name:vrm.suggestedFilename(), buffer:imported, mimeType:"application/octet-stream" });
+  await page.waitForSelector("#export:enabled", {timeout:90000});
+  await page.click('[data-tab="Body"]');
+  const skin = page.getByLabel("Custom skin color · Hex color", {exact:true});
+  await skin.fill("aabbee");
+  await skin.press("Enter");
+  await page.waitForSelector("#export:enabled", {timeout:90000});
+  assert.equal(await skin.inputValue(), "#aabbee");
+  await page.click("#home");
+  await page.click("#discard");
 
   // Follow the public guide using the same labels that appear in the editor.
   await page.locator("#gallery .card").first().click();

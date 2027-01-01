@@ -3,7 +3,9 @@ import { guideFile } from "./asset-ids.js";
 import { headpieceColors, earringColors } from "./signature-head-data.js";
 import { canSeparate, clearSides, equipped, opposite, setSideOption, setWornSide, traitSlot, wearKey, wornSide } from "./sides.js";
 import { printHats, hatPalette, printCuts, prints, setPrint } from "./patterns.js";
-import { detailed, fullCut, fullCuts, detailedDefaults } from "./detailed/settings.js";
+import { colorRow } from "./color-picker.js";
+import { irises as animeIrises } from "./detailed/face/iris.js";
+import { detailed, fullCut, fullCuts, detailedDefaults, hairSwatch } from "./detailed/settings.js";
 import { detailedPanel, resetDetailed, hairMotionPanel } from "./detailed/panel.js";
 import { traits, enabled, earDefaults, hatDefaults, hasMount, fitsComms, commsFor, faceGearColors, neckWrap, fitFaceGear, singleEyewear } from "./traits.js";
 import {
@@ -95,7 +97,7 @@ export function resetSection(p, initial, tab) {
       "browColor",
     ],
     Hair: ["style", "hair", "locks"],
-    Body: ["tone", "build", "preserveFullBody"],
+    Body: ["tone", "skinColor", "build", "preserveFullBody"],
     Clothes: ["eyewear", "eyewearColors", "eyewearSide", "covering", "coveringColors", "hat", "hatColors", "optics", "opticsRaised", "comms", "earrings", "earringsColors", "earringsPairColors", "headpiece", "headpieceColors", "headpiecePairColors", "headpieceFit", "headpiecePairFit", "sides", "pairs", "toenails", "outfit", "wear", "patterns", "textures", "textureLayouts", "tints"],
   };
   for (const k of keys[tab])
@@ -126,6 +128,16 @@ export function clothingView(slot) {
   if (["Hats", "Headpieces", "FaceGear", "Earrings"].includes(slot)) return "face";
   if (slot === "AccessoryBack") return "pack";
   return "full";
+}
+
+// The Anime field predates the other builds' override. Keep existing
+// projects readable and transfer the active override on a style switch.
+function setSkinOverride(q, color) {
+  delete q.skinColor;
+  if (q.detailed) delete q.detailed.skinColor;
+  if (!color) return;
+  if (q.build === detailed) (q.detailed ??= {}).skinColor = color;
+  else q.skinColor = color;
 }
 
 export function panel(root, tab, p, lib, parts, change, upload) {
@@ -206,13 +218,17 @@ export function panel(root, tab, p, lib, parts, change, upload) {
   const stock = findModel(p.base);
   const detailUI =
     stock && p.build === detailed
-      ? detailedPanel({ root, node, p, stock, change, lib, libraryImage, options, heading, hexInput })
+      ? detailedPanel({ root, node, p, stock, change, lib, libraryImage, options, heading })
       : null;
+  const customSkin = p.skinColor || detailUI?.r.skinColor;
   function skinPicker() {
     if (!parts.skin || lib.importOnly) return;
-    const custom = detailUI?.r.skinColor;
+    const setSkin = (value, tone) => change((q) => {
+      if (tone !== undefined) q.tone = tone;
+      setSkinOverride(q, value);
+    });
     const selected = skinFor(lib, p.tone);
-    heading("Skin tone", custom || selected?.label || "Original");
+    heading("Skin tone", customSkin || selected?.label || "Original");
     const palette = node("select", "wide");
     palette.setAttribute("aria-label", t("Skin palette"));
     palette.add(new Option(t("Human"), "human"));
@@ -226,17 +242,15 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         palette.value === "fantasy"
           ? fantasyTones
           : lib.skins.map((x, i) => ({ ...x, value: i + 1 })),
-        custom ? null : p.tone,
-        (tone) => change((q) => {
-          q.tone = tone;
-          if (detailUI && q.detailed) delete q.detailed.skinColor;
-        }),
+        customSkin ? null : p.tone,
+        (tone) => setSkin(null, tone),
         "swatches",
         tones,
       );
     };
     palette.onchange();
-    detailUI?.skin(selected);
+    if (lib.skins[7]) root.append(colorRow("Custom skin color", customSkin || selected?.color,
+      setSkin, { reset: () => setSkin() }));
   }
 
   function colorPicker(label, hexLabel, tint, applyTint, base) {
@@ -259,38 +273,10 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       applyTint,
       "swatches fabric-colors",
     );
-    root.lastElementChild.firstElementChild.after(
-      hexInput(hexLabel, tint ?? base, applyTint),
-    );
-  }
-  function hexInput(hexLabel, tint, applyTint) {
-    const hex = node("input", "fabric-hex");
-    hex.type = "text";
-    hex.maxLength = 7;
-    hex.placeholder = "#RRGGBB";
-    hex.spellcheck = false;
-    hex.setAttribute("aria-label", t(hexLabel));
-    hex.value = tint ?? "";
-    hex.oninput = () => {
-      hex.setCustomValidity("");
-    };
-    hex.onchange = () => {
-      const color = hex.value.trim().replace(/^#/, "");
-      if (!color) applyTint();
-      else if (/^[\da-f]{6}$/i.test(color))
-        applyTint("#" + color.toLowerCase());
-      else {
-        hex.setCustomValidity(t("Enter six hex digits, like #3F6092."));
-        hex.reportValidity();
-      }
-    };
-    hex.onkeydown = (e) => {
-      if (e.key === "Enter") hex.blur();
-    };
-    return hex;
+    root.append(colorRow(label, tint ?? base, applyTint, { hexLabel }));
   }
   function browPalette() {
-    const hair = lib.hair.find((h) => h.label === p.hair);
+    const hair = hairSwatch(lib.hair, p.hair);
     const active = p.browColor || "";
     const tint = active === "hair" ? hair?.color : active;
     const choose = (value = "") => set("browColor")(value);
@@ -309,9 +295,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       choose,
       "swatches hair-colors brow-colors",
     );
-    root.lastElementChild.children[modes.length - 1].after(
-      hexInput("Custom eyebrow hex color", tint, choose),
-    );
+    root.append(colorRow("Eyebrow color", tint, choose, { hexLabel: "Custom eyebrow hex color" }));
   }
   function printPicker(piece, thumbnail = piece) {
     const print = p.patterns?.[piece];
@@ -825,6 +809,10 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     }
     if (slot === "Shoes") {
       heading("Toenail polish");
+      const polish = (value) => change((q) => {
+        if (!value || value === "none") delete q.toenails;
+        else q.toenails = value;
+      });
       options(
         [
           { label: "None", value: "none" },
@@ -843,12 +831,9 @@ export function panel(root, tab, p, lib, parts, change, upload) {
           ]),
         ],
         p.toenails || "none",
-        (value) =>
-          change((q) => {
-            if (value === "none") delete q.toenails;
-            else q.toenails = value;
-          }),
+        polish,
       );
+      root.append(colorRow("Toenail polish", p.toenails === "none" ? "" : p.toenails, polish));
     }
     grid.dataset.slot = slot;
     if (
@@ -945,6 +930,10 @@ export function panel(root, tab, p, lib, parts, change, upload) {
               (k) => shadowColors[k] === current.color,
             ) ?? current.color,
           );
+          const shadow = (color) => change((q) => {
+            if (color) (q.shading ??= { preset: "Anime" }).color = color;
+            else if (q.shading) delete q.shading.color;
+          });
           options(
             Object.entries(shadowColors).map(([label, color]) => ({
               label,
@@ -952,12 +941,10 @@ export function panel(root, tab, p, lib, parts, change, upload) {
               value: color,
             })),
             current.color,
-            (color) =>
-              change((q) => {
-                (q.shading ??= { preset: "Anime" }).color = color;
-              }),
+            shadow,
             "swatches shade-colors",
           );
+          root.append(colorRow("Shadow color", current.color, shadow, { reset: () => shadow() }));
           row("warmth");
         }
         row("threshold");
@@ -1047,6 +1034,8 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       p.eyeColor,
       set("eyeColor"),
     );
+    const irisBase = animeIrises.find(iris => iris.id === detailUI?.r.iris)?.base;
+    root.append(colorRow("Eye color", p.eyeColor || irisBase, (value = "") => set("eyeColor")(value)));
     sliders(["eyeSize", "spacing", "tilt"]);
     if (detailUI) detailUI.face("brow", "Eyebrows");
     else heading("Eyebrows");
@@ -1065,7 +1054,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     if (detailUI) detailUI.face("mouth", "Mouth shape");
     heading("Face shape");
     sliders(["jaw", "chin", "nose", "mouth"]);
-    if (p.tone && stock) {
+    if (stock && (p.tone || customSkin)) {
       heading("Lip color");
       options(
         [
@@ -1087,6 +1076,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         p.lip,
         set("lip"),
       );
+      root.append(colorRow("Lip color", p.lip, (value = "") => set("lip")(value)));
     }
   } else if (tab === "Hair" && (stock || parts.hair)) {
     if (stock) rack(true);
@@ -1099,6 +1089,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         set("hair"),
         "swatches hair-colors",
       );
+      root.append(colorRow("Hair color", hairSwatch(lib.hair, p.hair)?.color, (value = "") => set("hair")(value)));
     }
     if (stock && !shaved) {
       hairMotionPanel({ p, change, options, heading });
@@ -1130,6 +1121,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
               q.detailed ??= detailedDefaults(stock.body, q.sculpt?.preset);
               if (bundled) q.wear = detailedStarter(q.base).wear;
             }
+            if (customSkin) setSkinOverride(q, customSkin);
           }),
         "build-options",
       );

@@ -6,6 +6,7 @@
 - Added six new Anime head shapes.
 - Improved facial and body skin textures.
 - Redesigned eyebrows and six iris styles.
+- Added a color spectrum and hex input alongside the existing palettes.
 - Improved hair and clothing interactions.
 - Added consistent asset IDs and improved export metadata.
 

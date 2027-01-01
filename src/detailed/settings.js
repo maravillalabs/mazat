@@ -13,6 +13,15 @@ export const designs = {
   ...features,
 };
 export const fullCuts = new Map(cuts.map((row) => [row.id, row]));
+
+// Palette names stay stable in saved projects. A custom dye takes the
+// same path as a swatch, including matched brows, scalp and facial hair.
+export function hairSwatch(palette, value) {
+  if (!customColor(value)) return palette.find(item => item.label === value);
+  const color = value.toLowerCase();
+  // PS2 has extra color grading for a couple of palette entries.
+  return palette.find(item => item.color?.toLowerCase() === color) ?? { label: color, color };
+}
 // Keep retired full-cut selectors readable on every native build.
 const previousCuts = new Map([
   ["AllHair-high-medium", "AllHair-high-short"],
@@ -80,7 +89,7 @@ export function detailedSettings(body, input, hair) {
   if (typeof r.hairMotion !== "string" || !Object.hasOwn(hairMotions, r.hairMotion))
     throw Error("Invalid hair motion.");
   if (typeof r.motion !== "boolean") throw Error("Invalid Detailed motion setting.");
-  if (typeof r.tips !== "string" || (r.tips && hair && !hair.some((x) => x.label === r.tips)))
+  if (typeof r.tips !== "string" || (r.tips && hair && !hairSwatch(hair, r.tips)))
     throw Error("Unknown hair tip color.");
   for (const [key, maximum] of Object.entries({ reach: 1, saturation: 100, shine: 150, fringe: 100 }))
     if (!Number.isFinite(r[key]) || r[key] < 0 || r[key] > maximum)

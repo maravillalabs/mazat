@@ -1,4 +1,5 @@
-import { detailed, detailedDefaults, detailedSettings, designs, fullCut, fullCuts } from "./detailed/settings.js";
+import { detailed, detailedDefaults, detailedSettings, designs, fullCut, fullCuts, hairSwatch } from "./detailed/settings.js";
+import { customColor } from "./detailed/cosmetics.js";
 import { printFile } from "./patterns.js";
 import { validateTraits } from "./traits.js";
 import { builds, defaultPreset, sculptSettings } from "./physiques.js";
@@ -292,7 +293,9 @@ export function validate(p, lib) {
   }
   if (p.tone !== 0 && (!Number.isInteger(p.tone) || !skinFor(lib, p.tone)))
     throw Error("Unknown skin tone.");
-  if (p.hair && !lib.hair.some((x) => x.label === p.hair))
+  if (p.skinColor !== undefined && (!customColor(p.skinColor) || !lib.skins[7]))
+    throw Error("Invalid custom skin color.");
+  if (p.hair && !hairSwatch(lib.hair, p.hair))
     throw Error("Unknown hair color.");
   if (
     (p.iris && !irises.includes(p.iris)) ||

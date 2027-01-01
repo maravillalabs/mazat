@@ -1,4 +1,9 @@
 {
+  "System color picker": "系統選色器",
+  "Hue": "色相",
+  "Saturation": "飽和度",
+  "Brightness": "明度",
+  "Apply": "套用",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "已將組合髮型替換為最接近的完整髮型。儲存前請檢查髮型。",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "部分服裝已下架。儲存前請檢查穿搭。已下架服裝的自訂圖案無法轉移。",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "圖形系統已重新啟動。重新開啟角色前，預覽材質的解析度會降低。匯出時仍會保留完整細節。",

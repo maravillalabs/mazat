@@ -1,4 +1,9 @@
 {
+  "System color picker": "Sistem renk seçicisi",
+  "Hue": "Renk tonu",
+  "Saturation": "Doygunluk",
+  "Brightness": "Parlaklık",
+  "Apply": "Uygula",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "Karma saç modeli en yakın tam modelle değiştirildi. Kaydetmeden önce saçı kontrol edin.",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "Bazı kıyafetler kaldırıldı. Kaydetmeden önce kombini kontrol edin. Kaldırılan parçalardaki özel desenler aktarılamadı.",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "Grafik sistemi yeniden başlatıldı. Karakteri yeniden açana kadar önizlemede doku çözünürlüğü düşük olacak. Dışa aktarılan dosyada tüm ayrıntılar korunur.",

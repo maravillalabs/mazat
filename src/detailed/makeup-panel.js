@@ -1,4 +1,4 @@
-import { t } from "../i18n.js";
+import { colorRow } from "../color-picker.js";
 import { naturalLip } from "../catalog.js";
 import { cosmeticChoices, cosmeticColors, looks, makeupDefaults, makeupInk, makeupSettings } from "./cosmetics.js";
 
@@ -7,7 +7,7 @@ const pigments = ["#813952", "#b54863", "#e85b71", "#f27f68", "#d17a4d", "#94584
 const lipTints = ["#492433", "#7c2947", "#b72441", "#e44550", "#ef7d73", "#d06b52", "#935246", "#763462"];
 const sections = { looks: "Looks", lashes: "Lashes", eyes: "Eyes", cheeks: "Cheeks", lips: "Lips" };
 
-export function makeupPanel({ root, p, r, node, change, update, range, heading, options, hexInput }) {
+export function makeupPanel({ root, p, r, node, change, update, range, heading, options }) {
   const m = { ...(r.makeup ?? makeupDefaults) };
   const edit = (key) => (v, control) => update((d) => {
     if (control) m[key] = v;
@@ -18,32 +18,11 @@ export function makeupPanel({ root, p, r, node, change, update, range, heading, 
   }, control);
 
   function color(title, tint, palette, set, reset) {
-    const line = node("div", "cosmetic-color");
-    const input = node("input", "");
-    input.type = "color";
-    input.setAttribute("aria-label", t(title));
-    input.value = tint;
-    const hex = hexInput(t(title) + " · " + t("Hex color"), tint, (value) => value ? set(value) : reset());
-    hex.dir = "ltr";
-    input.oninput = () => (hex.value = input.value);
-    input.onchange = () => set(input.value);
-    const original = node("button", "quiet", "Base");
-    original.onclick = reset;
-    original.title = t(title) + " · " + t("Base");
-    line.append(input, hex, original);
-    root.append(line);
-    if (palette) options(
+    options(
       palette.map((value) => ({ label: value, value, color: value })),
       tint.toLowerCase(), set, "swatches makeup-colors",
     );
-  }
-
-  function skin(selected) {
-    const apply = (value) => update((d) => {
-      if (value) d.skinColor = value;
-      else delete d.skinColor;
-    });
-    color("Custom skin color", r.skinColor || selected?.color || "#f8d6c9", null, apply, () => apply());
+    root.append(colorRow(title, tint, set, { reset }));
   }
 
   function tiles(key, title) {
@@ -137,5 +116,5 @@ export function makeupPanel({ root, p, r, node, change, update, range, heading, 
       if (m.finish !== "base") intensity("lipStrength", "Lip strength");
     }
   }
-  return { skin, makeup };
+  return { makeup };
 }

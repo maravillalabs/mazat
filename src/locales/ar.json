@@ -1,4 +1,9 @@
 {
+  "System color picker": "منتقي الألوان في النظام",
+  "Hue": "تدرّج اللون",
+  "Saturation": "التشبّع",
+  "Brightness": "السطوع",
+  "Apply": "تطبيق",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "استُبدلت تسريحة الشعر المركّبة بأقرب تسريحة كاملة. راجع الشعر قبل الحفظ.",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "أُزيلت بعض قطع الملابس. راجع الزي قبل الحفظ. تعذّر نقل النقوش المخصصة للقطع التي أُزيلت.",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "أُعيد تشغيل الرسوميات. خُفّضت دقة الخامات في المعاينة حتى تعيد فتح الشخصية. تبقى التفاصيل كاملة عند التصدير.",

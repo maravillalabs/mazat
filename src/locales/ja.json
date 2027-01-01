@@ -1,4 +1,9 @@
 {
+  "System color picker": "システムのカラーピッカー",
+  "Hue": "色相",
+  "Saturation": "彩度",
+  "Brightness": "明度",
+  "Apply": "適用",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "パーツを組み合わせた髪型を、最も近い完成済みの髪型に変更しました。保存前にご確認ください。",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "一部の衣装は提供を終了しました。保存前にコーディネートをご確認ください。提供終了した衣装のカスタム柄は引き継げません。",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "グラフィックスが再起動しました。キャラクターを開き直すまでプレビューのテクスチャ解像度が下がります。書き出し時の画質は変わりません。",

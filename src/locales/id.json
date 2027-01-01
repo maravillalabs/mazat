@@ -1,4 +1,9 @@
 {
+  "System color picker": "Pemilih warna sistem",
+  "Hue": "Rona",
+  "Saturation": "Saturasi",
+  "Brightness": "Kecerahan",
+  "Apply": "Terapkan",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "Gaya rambut gabungan diganti dengan gaya lengkap yang paling mirip. Periksa rambut sebelum menyimpan.",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "Beberapa pakaian sudah dihapus. Periksa setelan sebelum menyimpan. Motif kustom pada pakaian yang dihapus tidak dapat dipindahkan.",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "Sistem grafis dimulai ulang. Resolusi tekstur pratinjau diturunkan hingga karakter dibuka kembali. Hasil ekspor tetap memiliki detail penuh.",

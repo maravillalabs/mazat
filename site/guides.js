@@ -62,6 +62,7 @@ export const guides = {
     <p>Adjust <b>Cel threshold</b> to move the shadow boundary. Double-click a slider to reset it. On an imported character, choose <b>Restore imported materials</b> to return to the original look.</p>
 
     <h3>Dress and recolor</h3>
+    <p>Choose a swatch from any color palette, or select <b>Custom</b> to adjust hue, saturation and brightness. For an exact color, enter a six-digit hex code such as <b>#327C99</b>. Pick a swatch to return to the palette. The preview background stays in the editor.</p>
     <p>Under <b>Clothes</b>, choose <b>Tops</b> and <b>Bottoms</b> separately, or use <b>Outfits</b> for a one-piece look. The first tile, <b>None</b>, clears that slot. Try changing the fabric on Rei’s Solar racing jersey while keeping the black trim.</p>
     <figure data-example="cloth"></figure>
     <p>A count on a tile indicates alternate finishes. Choose a finish, then a material or dye area and a <b>Fabric color</b>. Use <b>All</b> where available to tint the entire garment. For your own artwork, choose <b>Apply PNG texture</b> on a panel. Use <b>Restore original texture</b> to remove it. For an imported VRM, select a material by name and check which part changes.</p>

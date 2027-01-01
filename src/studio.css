@@ -417,7 +417,7 @@ h3 small {
   pointer-events: none;
 }
 .fabric-colors .option:first-child {
-  grid-column: span 3;
+  grid-column: 1 / -1;
   background-color: transparent;
   border: 1px solid #8886;
   color: inherit;
@@ -431,16 +431,18 @@ h3 small {
   outline-offset: 1px;
 }
 .fabric-hex {
-  grid-column: span 6;
   min-width: 0;
+  width: 100%;
   border: 1px solid #8886;
   background: transparent;
   border-radius: 6px;
   text-align: center;
   color: inherit;
-  font-size: 11px;
+  font: 13px ui-monospace, monospace;
+  letter-spacing: .04em;
 }
-#controls .fabric-hex:invalid {
+#controls .fabric-hex:invalid,
+.color-dialog .fabric-hex:invalid {
   border-color: #dd515d;
 }
 
@@ -498,7 +500,11 @@ h3 small {
   transform: scale(1.1);
   filter: blur(2.5px);
 }
-.stage:is([data-bg="day"], [data-bg="golden"], [data-bg="night"]):after {
+.stage[data-bg="custom"]:before {
+  background: var(--custom-bg);
+  opacity: 1;
+}
+.stage:is([data-bg="day"], [data-bg="golden"], [data-bg="night"], [data-bg="custom"]):after {
   display: none;
 }
 .backgrounds {
@@ -534,7 +540,7 @@ h3 small {
   height: 18px;
   background: #ffffff33;
 }
-@container (max-width:470px) {
+@container (max-width:500px) {
   .backgrounds {
     gap: 7px;
     padding: 6px 8px;
@@ -553,7 +559,7 @@ h3 small {
     min-height: 26px;
   }
 }
-@container (max-width:355px) {
+@container (max-width:380px) {
   .backgrounds {
     inset-inline-start: 5px;
     gap: 5px;
@@ -886,15 +892,13 @@ h3 small {
 .brow-colors .option:has(span) {
   color: inherit;
   border-color: #8886;
+  grid-column: 1 / -1;
 }
-.brow-colors .option:nth-child(2):has(span) {
+.brow-colors .option:has(span):has(+ .option span) {
   grid-column: span 2;
 }
-.brow-colors .fabric-hex {
-  grid-column: 4 / -1;
-}
-.brow-colors .option:first-child + .fabric-hex {
-  grid-column-start: 2;
+.brow-colors .option:nth-child(2):has(span) {
+  grid-column: span 3;
 }
 
 
@@ -1058,29 +1062,138 @@ h3 small {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .makeup-tiles .option:last-child { padding: 2px; }
-.cosmetic-color {
+.color-row {
   display: grid;
-  grid-template-columns: 42px minmax(68px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(86px, .9fr);
   gap: 7px;
-  align-items: stretch;
   margin: 10px 0;
 }
-.cosmetic-color .fabric-hex {
-  grid-column: auto;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
+.color-row:has(.quiet) {
+  grid-template-columns: minmax(0, 1fr) minmax(86px, .9fr) auto;
 }
-.cosmetic-color input[type="color"] {
+.color-row .quiet {
+  font-size: 12px;
+  padding-inline: 6px;
+  overflow-wrap: anywhere;
+  max-width: 10ch;
+}
+.color-sample {
+  min-height: 36px;
   border: 1px solid #8886;
-  width: 42px;
-  height: 34px;
   border-radius: 7px;
-  background-color: transparent;
-  padding: 3px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  gap: 7px;
+  padding: 4px 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.color-sample:hover { border-color: var(--gold); }
+.color-sample, .backgrounds { --color-wheel: conic-gradient(#ff6961, #ffda65, #76dc93, #61dcfc, #8180fb, #f592ff, #ff6961); }
+.backgrounds button[data-bg="custom"] { background: var(--color-wheel); }
+.color-sample::before {
+  content: "";
+  border-radius: 50%;
+  flex: 0 0 21px;
+  height: 21px;
+  background-image: radial-gradient(circle closest-side, var(--sample) 61%, #30313f 65% 73%, transparent 77%),
+    var(--color-wheel);
+}
+.backgrounds button[data-bg="custom"][aria-pressed="true"] {
+  box-shadow: inset 0 0 0 4px var(--custom-bg);
+}
+dialog.color-dialog {
+  width: min(350px, 94vw);
+  padding: 22px;
+  border-radius: 17px;
+}
+.color-dialog h2 { font: 620 17px/1.35 "Inter Variable", sans-serif; letter-spacing: normal; }
+.color-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  min-height: 42px;
+  margin: 16px 0;
+}
+.color-preview::before, .color-preview > div {
+  content: "";
+  box-shadow: inset 0 0 0 1px #8884;
+}
+.color-preview::before {
+  background: var(--original);
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+}
+.color-preview > div {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+.color-preview input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
   cursor: pointer;
 }
-.cosmetic-color input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.cosmetic-color input[type="color"]::-webkit-color-swatch { border-radius: 4px; border: none; }
-.cosmetic-color .quiet { font-size: 12px; }
+.color-preview > div:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.color-preview svg {
+  color: white;
+  filter: drop-shadow(0 1px 2px #000b);
+  pointer-events: none;
+}
+.color-preview .fabric-hex {
+  margin-inline-start: 12px;
+  width: calc(100% - 12px);
+  font-size: 16px;
+}
+.color-dialog label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: 13px;
+}
+.color-dialog output { font-weight: 600; }
+:root .color-dialog input[type="range"] {
+  grid-column: 1 / -1;
+  background: var(--track) center / 100% 100% no-repeat content-box;
+  border: 0;
+  padding: 12px 0;
+  height: 38px;
+  border-radius: 7px;
+  margin: 0 0 6px;
+  touch-action: pan-y;
+}
+.color-dialog input[type="range"]::-webkit-slider-thumb {
+  width: 19px;
+  height: 19px;
+  border: 3px solid white;
+  background: transparent;
+  box-shadow: 0 0 0 1px #2228, 0 1px 5px #0007, inset 0 0 0 1px #2226;
+}
+.color-dialog input[type="range"]::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 0 1px #2228, 0 1px 5px #0007, inset 0 0 0 1px #2226;
+}
+.color-dialog > div:last-child {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.color-dialog .primary { min-width: 40%; }
+@media (pointer: coarse) {
+  .color-row .fabric-hex { font-size: 16px; }
+  .color-row .color-sample { min-height: 42px; }
+}
+@media (max-height: 440px) {
+  dialog.color-dialog { padding-block: 10px; max-height: 98dvh; }
+  .color-dialog .color-preview { margin: 5px 0; min-height: 35px; }
+  :root .color-dialog input[type="range"] { margin: 0; height: 32px; padding-block: 10px; }
+}
 .swatches.makeup-colors { grid-template-columns: repeat(8, minmax(0,1fr)); gap: 7px; }
 .makeup-colors .option { min-height: 27px; border-radius: 6px; }

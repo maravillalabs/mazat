@@ -109,7 +109,7 @@ async function catalog() {
     })),
     detailed: {
       usage:
-        "Anime uses build AnimeDetailed with AAA Anime shading by default. See examples/anime-detailed.json. Put preset, absolute values, eye, iris, brow and mouth IDs inside detailed. Pick one styles entry. Use locks.AllHair for AllHair- IDs or Bald. For rig IDs set style and empty locks. Use the normal hair palette and detailed.tips. detailed.saturation runs from Natural at 0 to Classic at 100. Set detailed.skinColor to #RRGGBB. Keep detailed.hairMotion on auto to follow the cut. Copying styles[].hairMotion selects a fixed strength. detailed.motion controls female body springs separately.",
+        "Anime uses build AnimeDetailed with AAA Anime shading by default. See examples/anime-detailed.json. Put preset, absolute values, eye, iris, brow and mouth IDs inside detailed. Pick one styles entry. Use locks.AllHair for AllHair- IDs or Bald. For rig IDs set style and empty locks. Use palette names or #RRGGBB for hair and detailed.tips. detailed.saturation runs from Natural at 0 to Classic at 100. Set detailed.skinColor to #RRGGBB. Keep detailed.hairMotion on auto to follow the cut. Copying styles[].hairMotion selects a fixed strength. detailed.motion controls female body springs separately.",
       designs,
       hairMotions,
       makeup: {
@@ -173,6 +173,7 @@ async function catalog() {
     },
     skinTones: lib.skins.map((s, i) => [i + 1, s.color]),
     fantasySkinTones: fantasyTones.map(({ value, color }) => [value, color]),
+    skinColor: "Optional #RRGGBB override for Chibi, PS2 and imported models with skin controls. For Anime use detailed.skinColor. Clear the override to restore tone.",
     eyeColor: "Optional #RRGGBB. Clear to an empty string for the selected iris palette.",
     browColor: 'Use "hair" to follow the hairstyle, #RRGGBB to override, or an empty string for the source color.',
     lip: "Optional top-level #RRGGBB. Use the matching lip when applying a makeup look.",
@@ -205,7 +206,7 @@ async function catalog() {
     irises,
     features,
     usage:
-      "To edit your own model, supply inputVrm with a VRM 1.0 file path instead of a starter. Set template to a template id and override individual fields. Set body to Female or Male for a plain starter. Plain starters default to AnimeDetailed (Anime) with AAA Anime shading. Templates keep their authored build. Use AnimeDetailed for makeup and detailed face designs. Every native build supports complete cuts with motion. Use --list templateIndex for starters, --list tags for the vocabulary and --find or MCP find_assets for compact matches. For mixed pairs keep the primary item under wear or the relevant trait and put only the opposite ID in pairs. See examples/asymmetric.json. Set build to PS2 for faceted geometry and retro lighting. Set build to Chibi for compact proportions and mobile VRM export. All share the wardrobe. Use rig IDs for base and style (hair mesh). Choose clothing with wear and list_pieces. Use Onepiece for a dress or costume. Use a tone number from skinTones or fantasySkinTones, hair label, browColor (#RRGGBB or hair to follow hair color), eyeColor and lip hex and values from -100 to 100. For Chibi and PS2 use an iris name and a brow number from browStyles. tints maps material keys to hex. Use hat for headwear and hatColors to override primary, secondary and tertiary colors as #RRGGBB. Use optics with ach, highcut, covered or maritime. Set opticsRaised to true to stow. Choose comms for headset, earpiece or none. Use eyewear and covering separately, with optional eyewearColors and coveringColors as for hats. Set eyewearSide to left or right for patch, medical or monocle. Stow optics with eyewear or gas mask. Set paintStrength from 0 to 100 for camo or grime. With ears, earColors accepts primary (fur), secondary (inner ear) and tertiary (tuft) as #RRGGBB.",
+      "To edit your own model, supply inputVrm with a VRM 1.0 file path instead of a starter. Set template to a template id and override individual fields. Set body to Female or Male for a plain starter. Plain starters default to AnimeDetailed (Anime) with AAA Anime shading. Templates keep their authored build. Use AnimeDetailed for makeup and detailed face designs. Every native build supports complete cuts with motion. Use --list templateIndex for starters, --list tags for the vocabulary and --find or MCP find_assets for compact matches. For mixed pairs keep the primary item under wear or the relevant trait and put only the opposite ID in pairs. See examples/asymmetric.json. Set build to PS2 for faceted geometry and retro lighting. Set build to Chibi for compact proportions and mobile VRM export. All share the wardrobe. Use rig IDs for base and style (hair mesh). Choose clothing with wear and list_pieces. Use Onepiece for a dress or costume. Use a tone number from skinTones or fantasySkinTones. Set hair to a palette label or #RRGGBB. Use hex for eyeColor, lip and browColor, or set browColor to hair to match. Use values from -100 to 100. For Chibi and PS2 use an iris name and a brow number from browStyles. tints maps material keys to hex. Use hat for headwear and hatColors to override primary, secondary and tertiary colors as #RRGGBB. Use optics with ach, highcut, covered or maritime. Set opticsRaised to true to stow. Choose comms for headset, earpiece or none. Use eyewear and covering separately, with optional eyewearColors and coveringColors as for hats. Set eyewearSide to left or right for patch, medical or monocle. Stow optics with eyewear or gas mask. Set paintStrength from 0 to 100 for camo or grime. With ears, earColors accepts primary (fur), secondary (inner ear) and tertiary (tuft) as #RRGGBB.",
   };
 }
 // Keep legacy project and bundled outfit defaults when a build is omitted.
@@ -259,7 +260,8 @@ export async function renderCharacter(input) {
       options.iris ||
       options.brow ||
       options.hair ||
-      options.tone)
+      options.tone ||
+      options.skinColor)
   )
     throw Error(
       "The local asset library is unavailable. Supply an inputVrm path to edit a VRM 1.0 file.",
@@ -292,6 +294,7 @@ export async function renderCharacter(input) {
     if (
       !Object.hasOwn(recipe, key) &&
       key !== "shading" &&
+      key !== "skinColor" &&
       key !== "sculpt" &&
       key !== "detailed" &&
       key !== "textureLayouts" &&

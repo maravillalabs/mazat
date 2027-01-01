@@ -12,6 +12,7 @@ import { byId as byCut } from "../base/catalog.js";
 import { instance, scalpFrame, fit, hairline, settings, strokeTexture } from "../wear.js";
 import { clamp } from "../base/curves.js";
 import { paintColor } from "../color.js";
+import { hairSwatch } from "../../settings.js";
 import { png } from "../base/ink.js";
 
 // gLTF attributes are shared on several rigs. Allocate new bindings rather
@@ -132,7 +133,7 @@ export async function install(model, p, lib, load, { hat, hood, fittedHood }, ch
   if (p.locks?.Base === "Base-001") locks.Base = p.locks.Base;
   const row = byCut(locks.AllHair);
   const { saturation, tips, reach, shine } = p.detailed;
-  const color = lib.hair.find((x) => x.label === p.hair);
+  const color = hairSwatch(lib.hair, p.hair);
   const node = d.nodes.find((n) => n.name === "Hair" && n.mesh != null);
   if (!node) throw Error("Missing Detailed hair node.");
   const wig = d.meshes[node.mesh];
@@ -155,7 +156,7 @@ export async function install(model, p, lib, load, { hat, hood, fittedHood }, ch
   wig.primitives = [q, ...wig.primitives.filter((x) => !locksOnly(x))];
   if (hat || p.comms === "headset") seatCover(model, hat, p.comms, p.optics, p.opticsRaised, hood, fittedHood);
   if (changes) {
-    const accent = lib.hair.find((x) => x.label === tips)?.color || null;
+    const accent = hairSwatch(lib.hair, tips)?.color || null;
     const sheet = dyeLocks(guide, tone, st.hair, accent, reach, saturation, shine);
     if (st.preset === "AAA Anime") model.hairReflection = guide.reflection;
     sampler(d, mat);

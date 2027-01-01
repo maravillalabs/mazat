@@ -63,6 +63,7 @@ import { readAvatar, packAvatar } from "./avatar.js";
 import { editableParts, fromBase64 } from "./compose.js";
 import { preview } from "./preview.js";
 import { clothingView, panel, resetSection } from "./controls.js";
+import { chooseColor } from "./color-picker.js";
 import { recent, remember, download, encoded, forget } from "./projects.js";
 const icons = {
   Settings,
@@ -655,7 +656,7 @@ function openProject(p, id = crypto.randomUUID()) {
       );
     if (
       lib.importOnly &&
-      (p.base !== "import" || p.tone || p.hair || p.brow || p.iris)
+      (p.base !== "import" || p.tone || p.skinColor || p.hair || p.brow || p.iris)
     )
       throw Error(
         "This project needs its original asset library. Open the exported VRM instead.",
@@ -902,14 +903,22 @@ bind("export", () => {
     recipe.name.trim() + ".vrm",
   );
 });
-for (const b of document.querySelectorAll(".backgrounds button"))
-  b.onclick = () => {
+for (const b of document.querySelectorAll(".backgrounds button")) {
+  const select = () => {
     chosenBackground = true;
     $("stage").dataset.bg = b.dataset.bg;
     viewer?.background(b.dataset.bg);
     for (const choice of b.parentNode.children)
       choice.setAttribute("aria-pressed", choice === b);
   };
+  b.onclick = b.dataset.bg !== "custom" ? select : () => {
+    const stage = $("stage");
+    chooseColor("Preview background", stage.style.getPropertyValue("--custom-bg") || "#555966", color => {
+      stage.style.setProperty("--custom-bg", color);
+      select();
+    });
+  };
+}
 bind("reset-view", () => viewer.cameraView("full"));
 bind("turn", () => $("turn").setAttribute("aria-pressed", viewer.rotate()));
 function syncPlayback() {
@@ -935,7 +944,7 @@ for (const b of $("camera").children)
 window.onkeydown = (e) => {
   if (
     !recipe ||
-    modal.open ||
+    document.querySelector("dialog[open]") ||
     e.target.matches("input,textarea,select") ||
     !(e.ctrlKey || e.metaKey)
   )

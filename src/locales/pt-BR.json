@@ -1,4 +1,9 @@
 {
+  "System color picker": "Seletor de cores do sistema",
+  "Hue": "Matiz",
+  "Saturation": "Saturação",
+  "Brightness": "Brilho",
+  "Apply": "Aplicar",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "O penteado combinado foi substituído pelo estilo completo mais parecido. Confira o cabelo antes de salvar.",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "Algumas peças foram removidas. Confira o visual antes de salvar. Não foi possível transferir as estampas personalizadas dessas peças.",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "O sistema gráfico foi reiniciado. As texturas da prévia terão resolução menor até você reabrir o personagem. A exportação mantém todos os detalhes.",

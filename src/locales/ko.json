@@ -1,4 +1,9 @@
 {
+  "System color picker": "시스템 색상 선택기",
+  "Hue": "색조",
+  "Saturation": "채도",
+  "Brightness": "명도",
+  "Apply": "적용",
   "A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.": "조합한 헤어스타일을 가장 비슷한 완성형 스타일로 변경했습니다. 저장하기 전에 머리 모양을 확인하세요.",
   "Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.": "일부 의상이 단종되었습니다. 저장하기 전에 착용한 의상을 확인하세요. 단종된 의상의 맞춤 무늬는 옮길 수 없습니다.",
   "Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail.": "그래픽이 다시 시작되었습니다. 캐릭터를 다시 열 때까지 미리보기 텍스처 해상도가 낮아집니다. 내보내기 품질은 그대로 유지됩니다.",

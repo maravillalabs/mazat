@@ -25,7 +25,7 @@ async function build({ ticket, recipe }, retry = true) {
   activeFit = undefined;
   try {
     const lib =
-      recipe.base === "import" && !recipe.tone && !recipe.hair
+      recipe.base === "import" && !recipe.tone && !recipe.skinColor && !recipe.hair
         ? { skins: [], hair: [] }
         : JSON.parse(new TextDecoder().decode(await load("index.json")));
     let source;

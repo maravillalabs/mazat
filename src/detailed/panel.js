@@ -1,5 +1,6 @@
+import { colorRow } from "../color-picker.js";
 import { celPreset } from "../shading.js";
-import { detailedDefaults, detailedSettings, detailedLimits, designs, detailGroups, fullCut, hairMotionFor, hairMotions } from "./settings.js";
+import { detailedDefaults, detailedSettings, detailedLimits, designs, detailGroups, fullCut, hairMotionFor, hairMotions, hairSwatch } from "./settings.js";
 import { makeupPanel } from "./makeup-panel.js";
 import { sculptLabels } from "../physiques.js";
 import { hairColors } from "../hair.js";
@@ -47,7 +48,7 @@ export function hairMotionPanel({ p, change, options, heading }) {
   );
 }
 
-export function detailedPanel({ root, node, p, stock, change, lib, libraryImage, options, heading, hexInput }) {
+export function detailedPanel({ root, node, p, stock, change, lib, libraryImage, options, heading }) {
   const { body } = stock;
   const r = detailedSettings(body, p.detailed);
   const defaults = detailedDefaults(body);
@@ -136,12 +137,14 @@ export function detailedPanel({ root, node, p, stock, change, lib, libraryImage,
       }
     }
     heading("Dyed tips", r.tips || "None");
+    const setTips = (value = "") => update((d) => (d.tips = value));
     options(
       [{ value: "", label: "None" }, ...swatches],
       r.tips,
-      (value) => update((d) => (d.tips = value)),
+      setTips,
       "swatches hair-colors detail-tips",
     );
+    root.append(colorRow("Dyed tips", hairSwatch(lib.hair, r.tips)?.color, setTips));
     if (r.tips)
       range(
         root,
@@ -291,6 +294,6 @@ export function detailedPanel({ root, node, p, stock, change, lib, libraryImage,
   }
   return {
     r, face, hair, physique,
-    ...makeupPanel({ root, p, r, node, change, update, range, heading, options, hexInput }),
+    ...makeupPanel({ root, p, r, node, change, update, range, heading, options }),
   };
 }

@@ -60,6 +60,7 @@ test("every supported translation has matching keys and placeholders", async () 
       ...Object.values(looks).map((x) => x.name),
       "Makeup",
       "Custom skin color",
+      "Hue", "Saturation", "Brightness", "Apply", "System color picker",
       "Makeup looks",
       "Lash color",
       "Eyeliner",

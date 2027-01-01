@@ -14,7 +14,7 @@ import { wardrobeCatalog, normalizeOutfit, fits, rackEntries, finishes } from ".
 import { bald, normalizeHair, hairStyle } from "../src/hair.js";
 import { clothes, styles, selectPiece } from "../src/pieces.js";
 import { setPrint } from "../src/patterns.js";
-import { cast, project, sculptStarter, detailedStarter } from "../src/catalog.js";
+import { cast, project, sculptStarter, detailedStarter, validate } from "../src/catalog.js";
 import { traits } from "../src/traits.js";
 import { presets, shadingFor, ranges } from "../src/shading.js";
 import { templates, fromTemplate } from "../src/templates.js";
@@ -144,7 +144,7 @@ test("compact agent lookups match the installed starters, categories and tags", 
   }
   assert.deepEqual(opt.headpiecePairFit, opt.headpieceFit);
   const guide = readFileSync("AGENTS.md", "utf8");
-  const documentedTags = guide.split("## Tags")[1].split("## ")[0].split("\n")
+  const documentedTags = guide.split("## Tags")[1].split("## ")[0].split(/\r?\n/)
     .filter(line => line.startsWith("- **")).flatMap(line => line.split(" — ")[1].split(", "));
   assert.deepEqual(documentedTags.sort(), opt.tags);
   for (const [slot, term, prop, value] of [
@@ -529,6 +529,71 @@ test("Anime exports keep cel parameters, light-touch face art and a hardware mas
   assert.equal(carrier(off).outlineWidthFactor, 0);
   assert.deepEqual(carrier(off).shadeColorFactor, [1, 1, 1]);
   assert.deepEqual(face(off).data, light.data);
+});
+
+test("custom colors keep the recipe format and reject malformed overrides", () => {
+  const p = detailedStarter("Yvette-Proto");
+  for (const invalid of ["#abc", "blue", "AAFF00", "#12345678", "#fffxyz", 864]) {
+    assert.throws(() => validate({ ...p, hair: invalid }, lib));
+    assert.throws(() => validate({ ...p, skinColor: invalid }, lib));
+    assert.throws(() => validate({ ...p, detailed: { tips: invalid } }, lib));
+  }
+  for (const hair of ["", "Black", "#ff84CD", "#000000", "#ffffff"]) {
+    const saved = storedProject({ ...p, hair, detailed: { ...p.detailed, tips: hair } });
+    const restored = validate(readProjectIds(JSON.parse(JSON.stringify(saved))), lib);
+    assert.equal(restored.hair, hair);
+    assert.equal(restored.detailed.tips, hair);
+    assert.equal(restored.browColor, "hair");
+  }
+});
+
+test("palette and hex dyes produce the same hair, scalp and matched brows on export", async () => {
+  const p = detailedStarter("Rimor");
+  p.hair = "Blue";
+  p.detailed.tips = "Aqua";
+  const hex = (label) => lib.hair.find(h => h.label === label).color;
+  const render = async () => readAvatar(await compose(storedProject(p), lib, async file => load(file)));
+  const material = (model, name) => {
+    const index = model.doc.materials.findIndex(m => m.name.includes(name));
+    assert(index >= 0, name);
+    return Buffer.from(imageAt(model, index));
+  };
+  const palette = await render();
+  p.hair = hex(p.hair);
+  p.detailed.tips = hex(p.detailed.tips);
+  const equivalent = await render();
+  const hair = equivalent.doc.asset.extras.mazatHair;
+  assert.equal(hair.color, p.hair);
+  assert.equal(hair.tips, p.detailed.tips);
+  const maps = ["_Hair_", "_HairBack_", "_FaceBrow_"];
+  for (const name of maps)
+    assert(material(palette, name).equals(material(equivalent, name)), name);
+  p.detailed.tips = "#16db83";
+  const tips = await render();
+  for (const name of maps)
+    assert.equal(material(tips, name).equals(material(equivalent, name)), name !== "_Hair_", name);
+  p.hair = "#ca3461";
+  const changed = await render();
+  for (const name of maps)
+    assert(!material(tips, name).equals(material(changed, name)), name);
+});
+
+test("Chibi and PS2 custom colors survive the CLI, save and export", async () => {
+  for (const build of ["Chibi", "PS2"]) {
+    const input = { build, body: "Female", hair: "#0d9abc", skinColor: "#f9a75d", browColor: "hair" };
+    const { recipe, bytes } = await renderCharacter(input);
+    const saved = storedProject(recipe);
+    const avatar = readAvatar(bytes);
+    assert.equal(saved.skinColor, input.skinColor);
+    assert.equal(saved.hair, input.hair);
+    assert.equal(avatar.doc.asset.extras.mazatHair.color, input.hair);
+    delete saved.skinColor;
+    const cleared = readAvatar((await renderCharacter(saved)).bytes);
+    for (const part of ["_Face_00_SKIN", "_Body_00_SKIN"]) {
+      const tex = model => imageAt(model, model.doc.materials.findIndex(m => m.name.includes(part)));
+      assert(!Buffer.from(tex(avatar)).equals(tex(cleared)), build + " " + part);
+    }
+  }
 });
 
 test("coiled cuts use their own guide and palette across all native rigs", async () => {

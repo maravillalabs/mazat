@@ -52,7 +52,7 @@ node tools/create.mjs --list detailed.makeup.looks.peach
 
 A saved project uses `base` to identify the rig. Match it to `id` in `node tools/create.mjs --list rigs` when you need the body. A haircut search works without a body filter.
 
-For example, run `node tools/create.mjs --find "Loose waves"`. On a copy of the project, assign the chosen `set` at the top level. For this rig cut the changes are `"style":"Ella"` and `"locks":{}`. Clearing the old full cut lets the rig haircut take effect. Both types of complete cut support dyed tips. Keep `detailed.tips`, `detailed.reach`, any fixed `detailed.hairMotion` and shading intact. For an `AllHair-…` cut, use the returned `locks` object instead. Compare the saved JSON before and after.
+For example, run `node tools/create.mjs --find "Loose waves"`. On a copy of the project, assign the chosen `set` at the top level. For this rig cut the changes are `"style":"Ella"` and `"locks":{}`. Clearing the old full cut lets the rig haircut take effect. Both types of complete cut support dyed tips. `hair` and `detailed.tips` accept a palette name or a six-digit hex color such as `#9466bc`. Set `detailed.tips` to `""` to clear the dye. Keep `detailed.tips`, `detailed.reach`, any fixed `detailed.hairMotion` and shading intact. For an `AllHair-…` cut, use the returned `locks` object instead. Compare the saved JSON before and after.
 
 ### Revise makeup without losing other edits
 
