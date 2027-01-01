@@ -134,7 +134,7 @@ h3 small {
     .slot-tabs button,
     dialog .outline,
     dialog select,
-    dialog input,
+    dialog input:not([type="range"]),
     dialog textarea
   ) {
   background: #eaeaf0;
@@ -444,6 +444,7 @@ h3 small {
 #controls .fabric-hex:invalid,
 .color-dialog .fabric-hex:invalid {
   border-color: #dd515d;
+  outline: 1px solid #dd515d;
 }
 
 .stage {
@@ -1144,7 +1145,7 @@ dialog.color-dialog {
   pointer-events: none;
 }
 .color-preview .fabric-hex {
-  margin-inline-start: 12px;
+  justify-self: end;
   width: calc(100% - 12px);
   font-size: 16px;
 }
@@ -1160,7 +1161,7 @@ dialog.color-dialog {
   border: 0;
   padding: 12px 0;
   height: 38px;
-  border-radius: 7px;
+  border-radius: 7px / 19px;
   margin: 0 0 6px;
   touch-action: pan-y;
 }

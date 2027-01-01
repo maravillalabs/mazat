@@ -46,6 +46,19 @@ async function check(browser, root) {
   await page.locator("#name").blur();
   await page.waitForSelector("#save:enabled");
   await page.click("[data-tab=Shading]");
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({colorScheme});
+    await page.waitForSelector('html[data-theme="' + colorScheme + '"]');
+    await page.click("#controls .color-sample");
+    const picker = page.locator(".color-dialog[open]");
+    const tracks = await picker.locator("input[type=range]").evaluateAll(sliders =>
+      sliders.map(slider => getComputedStyle(slider).backgroundImage));
+    assert.equal(tracks.length, 3);
+    for (const track of tracks) assert.match(track, /linear-gradient/, colorScheme + " color picker");
+    assert.equal(await picker.locator(".fabric-hex").evaluate(el => getComputedStyle(el).direction), "ltr");
+    await page.keyboard.press("Escape");
+    await picker.waitFor({state:"hidden"});
+  }
   assert(await page.evaluate(() => {
     const x = (s) => document.querySelector(s).getBoundingClientRect().x;
     const slider = getComputedStyle(document.querySelector("input[type=range]"));
