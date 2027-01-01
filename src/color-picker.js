@@ -126,7 +126,7 @@ export function chooseColor(title, value, apply) {
     const color = read();
     if (!input.reportValidity()) return;
     dialog.close();
-    if (color !== value?.toLowerCase()) apply(color);
+    apply(color);
   };
   input.onkeydown = e => { if (e.key === "Enter") confirm.click(); };
   actions.append(cancel, confirm);
@@ -147,7 +147,15 @@ export function colorRow(title, value, apply, { hexLabel, reset } = {}) {
   const { input, read } = hexField(hexLabel ? t(hexLabel) : t(title) + " · " + t("Hex color"), value, true);
   const showSample = color => picker.style.setProperty("--sample", color || "transparent");
   showSample(value);
-  picker.onclick = () => chooseColor(title, value, apply);
+  // Only character edits deduplicate the displayed color. The stage can
+  // reselect its last custom background after switching to another preset.
+  const commit = color => {
+    if (color === (value || "").toLowerCase()) return;
+    if (color) apply(color);
+    else if (reset) reset();
+    else apply();
+  };
+  picker.onclick = () => chooseColor(title, value, commit);
   input.oninput = () => {
     const color = read();
     showSample(input.validity.valid ? color : value);
@@ -156,10 +164,7 @@ export function colorRow(title, value, apply, { hexLabel, reset } = {}) {
     const color = read();
     if (!input.reportValidity()) return;
     input.value = color;
-    if (color === (value || "").toLowerCase()) return;
-    if (color) apply(color);
-    else if (reset) reset();
-    else apply();
+    commit(color);
   };
   input.onkeydown = e => {
     if (e.key === "Escape") {

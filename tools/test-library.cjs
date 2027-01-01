@@ -97,6 +97,16 @@ module.exports = async function testLibrary(page) {
   const before = await dye.inputValue();
   const picker = page.getByRole("button", {name:"Custom · Hair color", exact:true});
   const modal = page.locator("dialog.color-dialog[open]");
+  const customBackground = page.locator(".backgrounds [data-bg=custom]");
+  await customBackground.click();
+  await modal.getByLabel("Hex color").fill("#344452");
+  await modal.getByRole("button", {name:"Apply"}).click();
+  await page.click(".backgrounds [data-bg=pearl]");
+  await customBackground.click();
+  assert.equal(await modal.getByLabel("Hex color").inputValue(), "#344452");
+  await modal.getByRole("button", {name:"Apply"}).click();
+  assert.equal(await page.getAttribute("#stage", "data-bg"), "custom");
+  await page.click(".backgrounds [data-bg=slate]");
   assert.equal(await page.locator(".hair-colors:not(.detail-tips) [aria-pressed=true]").count(), 1);
   await picker.click();
   await modal.getByRole("slider", { name:"Hue" }).fill("203");
