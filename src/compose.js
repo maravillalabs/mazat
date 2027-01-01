@@ -1,7 +1,8 @@
 import { detailed, detailedRender } from "./detailed/settings.js";
+import { fabricKey, readProjectIds } from "./asset-ids.js";
+import { identifyBuild } from "./export-identity.js";
 import { bald, normalizeHair } from "./hair.js";
 import { enabled } from "./traits.js";
-import { tuckHair } from "./hats.js";
 import { fitHeadpiece } from "./signature-head-fit.js";
 import { markings } from "./markings.js";
 import { fitShoes } from "./footwear.js";
@@ -12,11 +13,12 @@ import { bodyKeys, usesSculpt } from "./physiques.js";
 import { matchingTemplate } from "./templates.js";
 import { mobileAvatar } from "./mobile.js";
 import { chibi } from "./chibi.js";
-import { materialKeys, normalizeOutfit } from "./wardrobe.js";
+import { materialKeys, restoreOutfit } from "./wardrobe.js";
 import { dyeRegions, printedFabric } from "./dyes.js";
 import { shadingFor, shadeMaterial, celPreset, shaderName } from "./shading.js";
 import { decode, encode, convertIndexedToRgb } from "fast-png";
 import {
+  canAnnotate,
   readAvatar,
   packAvatar,
   replaceTextures,
@@ -25,13 +27,16 @@ import {
 import { celFabric, solarFabric } from "./cel.js";
 import { assemble, shape, refineFace, fitBrows, stream } from "./fit.js";
 import { loadRig, preparedBase } from "./rig.js";
-import { fitArmband, fitCuffs, fitWaist } from "./layers.js";
+import { fitArmband, fitCuffs, fitSoftVest, fitWaist } from "./layers.js";
 import { fitSignatureGear } from "./signature-gear-fit.js";
+import { fitNeckwear } from "./atelier-jewel-fit.js";
+import { fitWarmers, hasWarmer } from "./atelier-warm-fit.js";
+import { fitSockToes, sockFeet } from "./atelier-sock-fit.js";
 import { fitLimbGear } from "./limb-fit.js";
 import { shirtContact } from "./shirt-fit.js";
 import { fitSkirts } from "./skirt-fit.js";
 import { pieces, dress } from "./pieces.js";
-import { validate, findModel, naturalLip, skinFor } from "./catalog.js";
+import { validate, findModel, naturalLip, skinFor, fittedBrow } from "./catalog.js";
 
 export function fromBase64(s) {
   const binary = atob(s);
@@ -148,29 +153,6 @@ function neck(png, tone, tint) {
   skins.set(key, result);
   return result;
 }
-function strandColor(png, color, strength) {
-  if (strength === 100) return png;
-  const key = "strand/" + color.color + "/" + strength;
-  if (dyed.has(key)) return dyed.get(key);
-  const { width, height, channels, data } = decode(png);
-  const base = color.color.match(/\w\w/g).map((c) => parseInt(c, 16));
-  const light = base[0] + 2 * base[1] + base[2];
-  for (let i = 0; i < data.length; i += channels) {
-    // Preserve painted glints, alpha and the original hue of the shadow.
-    if (data[i] + 2 * data[i + 1] + data[i + 2] >= light) continue;
-    for (let k = 0; k < 3; k++)
-      data[i + k] = Math.round(
-        base[k] + ((data[i + k] - base[k]) * strength) / 100,
-      );
-  }
-  const result = encode(
-    { width, height, channels, data },
-    { zlib: { level: 2 } },
-  );
-  if (dyed.size >= 12) dyed.delete(dyed.keys().next().value);
-  dyed.set(key, result);
-  return result;
-}
 // The lid crease and warm skin around the lashes are on FaceEyeline.
 function eyelids(png, skin, key) {
   if (dyed.has(key)) return dyed.get(key);
@@ -240,7 +222,7 @@ function tintSkin(data, channels, sample, hex) {
 }
 // Light touch. Bake a small highlight and two tapered marks in the shared
 // face UVs. Leave bridge normals alone so side lighting can't form a streak.
-function noseDetail(data, channels) {
+function noseDetail(data, channels, subtle) {
   const soft = (a, b, d) => {
     const t = Math.max(0, Math.min(1, (d - a) / (b - a)));
     return 1 - t * t * (3 - 2 * t);
@@ -250,20 +232,25 @@ function noseDetail(data, channels) {
       const u = Math.abs(x + 0.5 - 512), v = y + 0.5 - 676;
       const tip = soft(0.3, 1.2, Math.hypot(u / 4, (v + 7) / 2.8));
       const base = soft(0.7, 1.16, Math.hypot(u / 14, (v - 10 + u * 0.22) / 4.2));
-      const mark = soft(0.45, 1.2, Math.hypot((u - 10) / 4.5, (v - 8 + (u - 10) * 0.22) / 1.65));
+      // The revised heads use one short, tapered stroke at the tip.
+      const mark = subtle
+        ? soft(0.28, 1.15, Math.hypot((x + 0.5 - 512 + (v - 5) * 0.092) / (2.6 + 0.09 * (v - 5)), (v - 5) / 6.35))
+        : soft(0.45, 1.2, Math.hypot((u - 10) / 4.5, (v - 8 + (u - 10) * 0.22) / 1.65));
       for (let k = 0; k < 3; k++) {
         const i = (y * 1024 + x) * channels + k;
         const value = (data[i] / 255) ** 2.2;
-        const shade = 1 - base * [0.17, 0.24, 0.25][k] - mark * [0.3, 0.38, 0.4][k];
+        const shade = subtle
+          ? 1 - base * [0.021, 0.029, 0.038][k] - mark * [0.53, 0.64, 0.66][k]
+          : 1 - base * [0.17, 0.24, 0.25][k] - mark * [0.3, 0.38, 0.4][k];
         const shine = Math.min(value * [0.38, 0.45, 0.51][k], 0.21);
-        data[i] = Math.round(255 * Math.min(1, value * shade + tip * shine * 0.73) ** (1 / 2.2));
+        data[i] = Math.round(255 * Math.min(1, value * shade + tip * shine * (subtle ? 0.29 : 0.73)) ** (1 / 2.2));
       }
     }
   }
 }
-function faceColor(png, hex, key, strength, compact, tint, anime) {
+function faceColor(png, hex, key, strength, compact, tint, anime, subtle) {
   if (compact) key += "/chibi";
-  if (anime) key += "/light-touch";
+  if (anime) key += subtle ? "/short-tip" : "/light-touch";
   if (dyed.has(key)) return dyed.get(key);
   const { width, height, data, channels } = decode(png);
   if (width !== 1024 || height !== 1024 || channels < 3) return png;
@@ -287,7 +274,7 @@ function faceColor(png, hex, key, strength, compact, tint, anime) {
     }
   // All numbered SkinColor atlases carry a 3 x 15 black bar down the
   // bridge. Use plain skin on Chibi and a warm tapered tip on Hoyo-like.
-  const depth = compact ? 0 : 0.18 + strength * 0.0017;
+  const depth = compact || subtle ? 0 : 0.18 + strength * 0.0017;
   for (let y = 676; y < 697; y++)
     for (let x = 503; x < 521; x++) {
       const u = (x + 0.5 - 512) / 8;
@@ -306,7 +293,7 @@ function faceColor(png, hex, key, strength, compact, tint, anime) {
           data[cheek + k] * (1 - mask * depth * [0.62, 1, 0.84][k]),
         );
     }
-  if (anime) noseDetail(data, channels);
+  if (anime) noseDetail(data, channels, subtle);
   const color = hex && hex.match(/\w\w/g).map((s) => parseInt(s, 16));
   if (color)
     lipColor(
@@ -342,15 +329,41 @@ function midtoneLevel(data, stride) {
   }
   return 1;
 }
+// Give the authored Base irises a new hue without flattening the pupil,
+// bevels or lower light. A black or white swatch still needs tonal range.
+function irisRamp(rgb) {
+  const ramp = new Uint8ClampedArray(256 * 3);
+  const ink = [13, 9, 23];
+  for (let v = 0; v < 256; v++) {
+    const t = Math.max(0, Math.min(1, (v - 26) / 105));
+    const glow = Math.max(0, (v - 131) / 124) * 0.72;
+    for (let k = 0; k < 3; k++) {
+      const mid = 0.87 * rgb[k] + 0.13 * (ink[k] + 98);
+      ramp[3 * v + k] = ink[k] + (mid - ink[k]) * t + (255 - mid) * glow;
+    }
+  }
+  return ramp;
+}
 function dye(png, hex, key, mode) {
   if (key && dyed.has(key)) return dyed.get(key);
   const { width, height, channels, data, depth } = decode(png);
   if (depth !== 8 || channels < 3)
     throw Error("Choose an RGB or RGBA PNG for recoloring.");
   const rgb = hex.match(/\w\w/g).map((c) => parseInt(c, 16));
+  const iris = mode === "iris" && irisRamp(rgb);
   const fabric = mode === "cloth";
   const level = fabric ? midtoneLevel(data, channels) : 1;
   for (let i = 0; i < data.length; i += channels) {
+    if (iris) {
+      if (channels === 4 && !data[i + 3]) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      // Blend value and luminance so saturated inlays survive recoloring.
+      const v = Math.round((2 * Math.max(r, g, b) + r + 2 * g + b) / 6);
+      data[i] = iris[3 * v];
+      data[i + 1] = iris[3 * v + 1];
+      data[i + 2] = iris[3 * v + 2];
+      continue;
+    }
     // The brow shape and fine hairs live in alpha. Source RGB also has
     // baked black ink, which would show through bright swatches.
     if (mode === "brow") {
@@ -387,12 +400,17 @@ function dye(png, hex, key, mode) {
   }
   return output;
 }
-export function editableParts(doc) {
+export function editableParts(doc, imported = false) {
   const all = doc.materials.map((m, i) => ({
     i,
     name: m.name || "Material " + (i + 1),
     originalIndex: m.extras?.mazatIndex,
-    fabric: m.extras?.mazatFabric,
+    fabric: m.extras?.mazatFabric && {
+      ...m.extras.mazatFabric,
+      // Imported materials are edited by index. They may refer to a
+      // private or newer catalog unavailable in this installation.
+      key: imported ? m.extras.mazatFabric.key : fabricKey(m.extras.mazatFabric.key),
+    },
     map: m.pbrMetallicRoughness?.baseColorTexture,
   }));
   const used = new Set(
@@ -421,7 +439,7 @@ export function editableParts(doc) {
 // viewers can suppress ink on that hardware with a vertex width mask.
 function carrierInk(doc, chunks, length) {
   const carriers = doc.materials.filter(m =>
-    /^(Outerwear|InnerTop)-(LoadedCarrier|PlateCarrier)\.0$/.test(m.extras?.mazatFabric?.key)
+    /^(?:Outerwear-|InnerTop-(?:Lined)?)(?:LoadedCarrier|PlateCarrier)\.0$/.test(m.extras?.mazatFabric?.key)
   );
   if (!carriers.length) return length;
   const width = 128, data = new Uint8Array(width * width);
@@ -441,20 +459,22 @@ function carrierInk(doc, chunks, length) {
 }
 
 function cover(p) {
-  const hood = [
+  const fittedHood = ["Outerwear-Dusk", "Outerwear-Neko"].includes(p.wear?.Outerwear);
+  const hood = fittedHood || [
     "Outerwear-Ghillie",
     "Outerwear-Rain",
     "Outerwear-Initial_013",
     "Outerwear-Initial_014",
   ].includes(p.wear?.Outerwear);
   const hat = hood ? "shemagh" : enabled(p.hat) ? p.hat : null;
-  return { hat, hood };
+  return { hat, hood, fittedHood };
 }
 
 export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
-  p = normalizeHair(normalizeOutfit(p));
+  p = normalizeHair(await restoreOutfit(readProjectIds(p), load));
   validate(p, lib);
   const isDetailed = p.build === detailed;
+  const requestedBase = p.base;
   const template = p.base !== "import" && matchingTemplate(p);
   if (isDetailed) p = detailedRender(p, findModel(p.base).body);
   const runtime = isDetailed && (await import("./detailed/runtime.js"));
@@ -476,13 +496,12 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   if (imported) assembled = fromBase64(p.source);
   else if (prepared) assembled = prepared.bytes;
   else {
-    const [base, face, hair] = await Promise.all([
+    const [base, face] = await Promise.all([
       loadRig(lib, load, rig),
       p.base !== rig && loadRig(lib, load, p.base, "Face"),
-      p.style !== rig && loadRig(lib, load, p.style, "Hair"),
     ]);
     originalFace = face;
-    assembled = assemble(base, face, hair);
+    assembled = assemble(base, face);
   }
   // Old personal libraries can still build from their unmodified textures.
   const fabricMap = async (file, original) =>
@@ -502,6 +521,7 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   const contact = p.preserveFullBody ? undefined : shirtContact(fitted.garments, rig, p.build);
   const anime = celPreset(shading?.preset) && p.build !== "PS2" &&
     p.build !== "Chibi" && (!imported || doc.asset.extras?.mazatStyle === "Anime");
+  const subtleNose = anime && isDetailed && p.detailed.head !== "base";
   if (doc.images?.some((img) => img.uri && !img.uri.startsWith("data:")))
     throw Error("Use a self-contained VRM with embedded images.");
   if (fitted.collar) {
@@ -568,6 +588,7 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
         p.build === "Chibi",
         skin.fantasy && skin.color,
         anime,
+        subtleNose,
       );
     if (skin && !imported && !art?.eyes && /_FaceEyeline_/.test(name))
       image = eyelids(image ?? imageAt(model, i), skin, "lid/" + p.base + "/" + skinKey);
@@ -586,8 +607,6 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
         .map((row) => row.id + ".layer");
       const harnessKey = {
         "Onepiece-a5920488d270de9b": "Onepiece-a5920488d270de9b.1",
-        "Bottoms-140": "Bottoms-140.0",
-        "Bottoms-142": "Bottoms-142.4",
         "Bottoms-143": "Bottoms-143.1",
       }[p.wear?.Bottoms ?? p.wear?.Onepiece];
       const customHarness =
@@ -652,28 +671,27 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
         toon.outlineWidthMode = "worldCoordinates";
         toon.outlineWidthFactor = 0.0006;
       }
-      if (color && (!isDetailed || m.extras?.ornament || p.locks?.AllHair === bald))
-        image = strandColor(await load(color.file), color, shading?.hair ?? 100);
+      // Keep the actual source UVs, glints and transparency on imported hair.
+      // Native hair is painted from the cut's atlas after fitting below.
+      if (color && (imported || m.extras?.ornament)) {
+        paint = color.color;
+        mode = "cloth";
+      }
     }
     shadeMaterial(m, shading, anime);
-    if (!isDetailed && color && p.locks?.AllHair !== bald && /_HairBack_/.test(name)) {
-      image = fitted.cap;
-      paint = color.color;
-      mode = "scalp";
-    }
     if (/_EyeIris_/.test(name) && (!isDetailed || p.detailed.iris === "base")) {
       if (p.iris) image = await load("features/iris-" + p.iris + ".png");
       paint = p.eyeColor;
-      mode = "eyes";
+      mode = imported || custom ? "eyes" : "iris";
     }
     if (tint) {
       paint = tint;
       mode = "cloth";
     }
     if (/_FaceBrow_/.test(name)) {
-      if (p.brow && !custom && (!isDetailed || p.detailed.brow === "base")) {
-        image = await load("features/brow-" + p.brow + ".png");
-        if (!imported) fitBrows(model, p.brow);
+      if (!custom && (!isDetailed || p.detailed.brow === "base")) {
+        if (p.brow) image = await load("features/brow-" + fittedBrow(p) + ".png");
+        if (!imported) fitBrows(model);
       }
       const browColor = p.browColor === "hair" ? color?.color : p.browColor;
       if (browColor && (!isDetailed || p.detailed.brow === "base" || custom)) {
@@ -707,7 +725,10 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
     if (image) changes.set(i, image);
   }
   if (!imported) refineFace(model);
-  if (isDetailed) runtime.fitFace(model, p, p.detailed, art.eyes, changes, color);
+  if (isDetailed) {
+    runtime.fitFace(model, p, p.detailed, art.eyes, changes, color);
+    runtime.fitHead(model, p.detailed);
+  }
   // Both the drape weights and the body sculpt need the same rigid ranges.
   // This is assembly data only. Exported vertices have ordinary skin weights.
   for (const row of fitted.garments ?? []) {
@@ -726,13 +747,24 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   ) {
     fitWaist(model, changes, rig, fitted.waist, p.textures, { preserveFullBody: p.preserveFullBody, contact });
   }
+  if (!imported && p.wear?.Tops && p.wear.Outerwear === "Outerwear-Police")
+    fitSoftVest(model, rig);
   if (!imported && (p.wear?.AccessoryWaist || p.wear?.AccessoryCharm || p.wear?.AccessoryNeck))
     fitSignatureGear(model, changes, rig, p.wear, fitted.garments, p.sides?.AccessoryCharm);
+  if (!imported && p.wear?.AccessoryNeck)
+    fitNeckwear(model, changes, rig, p.wear.AccessoryNeck);
   if (p.wear?.AccessoryBand && !imported)
     fitArmband(model, changes, rig);
-  if (p.wear?.Shoes && p.wear?.Bottoms && !imported)
-    fitCuffs(model, changes, rig);
-  if (shading) {
+  const trouserSuit = ["Onepiece-Overalls", "Onepiece-Relay", "Onepiece-Flier"].includes(p.wear?.Onepiece);
+  if (p.wear?.Shoes && (p.wear.Bottoms || trouserSuit) && !imported)
+    fitCuffs(model, changes, rig, p.preserveFullBody && !isDetailed);
+  if (!imported && (hasWarmer(p.wear?.Socks) || hasWarmer(p.pairs?.Socks)))
+    fitWarmers(model, changes, rig);
+  if (!imported && p.wear?.Socks) {
+    model.sockFeet = sockFeet(fitted.garments, p.textures);
+    if (!isDetailed) fitSockToes(model, p.wear.Shoes, rig === "Rimor");
+  }
+  if (shading && canAnnotate(doc.asset)) {
     const extra = (doc.asset.extras ??= {});
     // The public shader label travels even on rigs without the garment pass.
     // Keep mazatStyle for older loaders that decide which render passes to enable.
@@ -765,12 +797,10 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   if (usesSculpt(p.build)) {
     const shared = { ...p.values };
     for (const key of bodyKeys) delete shared[key];
-    if (isDetailed) {
-      delete shared.hairLength;
-      delete shared.hairVolume;
-    }
+    delete shared.hairLength;
+    delete shared.hairVolume;
     shape(model, shared);
-    fitDrape(model, true);
+    fitDrape(model, true, p.preserveFullBody);
     if (p.build === "Sculpt") {
       // This legacy preview replays a fixed set of weights on every drag.
       if (!imported) fitSkirts(model);
@@ -779,17 +809,23 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
     sculpt(model, findModel(p.base).body, isDetailed ? { preset: "Athletic" } : p.sculpt);
     if (isDetailed) {
       beforeDetailed?.(runtime.refitter(model, p, art, fitted.garments ?? [], lib, load, layer));
-      runtime.fitBody(model, p.detailed, art, fitted.garments ?? [], p.wear);
-      await runtime.installHair(model, p, lib, load, layer, changes, shading, mangaMap);
+      runtime.fitBody(model, p.detailed, art, fitted.garments ?? [], p.wear, p.preserveFullBody);
     }
   } else {
-    shape(model, p.values);
+    const { hairLength, hairVolume, ...shared } = p.values;
+    shape(model, imported ? p.values : shared);
     if (p.wear?.Bottoms || (p.build === "Chibi" && p.wear?.Tops))
-      fitDrape(model, false);
+      fitDrape(model, false, p.preserveFullBody);
   }
-  const { hat } = layer;
-  if (!imported && (hat || p.comms === "headset") && !(isDetailed && doc.asset.extras?.mazatHair))
-    tuckHair(model, hat ?? p.hat, p.comms, p.optics, p.opticsRaised);
+  // Seat the same authored cut on the finished body, before Chibi remaps
+  // the skull, colliders and bind matrices or PS2 reduces the mesh.
+  if (!imported) {
+    const install = isDetailed ? runtime.installHair : (await import("./detailed/hair/bridge/install.js")).install;
+    const recipe = isDetailed ? p : { ...p, detailed: {
+      hairMotion: p.detailed?.hairMotion ?? "auto", saturation: 0, shine: 100, reach: 0.6, fringe: 0,
+    } };
+    await install(model, recipe, lib, load, layer, changes, shading, mangaMap);
+  }
   if (!imported && enabled(p.headpiece)) fitHeadpiece(model, p);
   if (p.build === "Chibi") {
     chibi(model, p.values);
@@ -828,8 +864,9 @@ export async function compose(p, lib, load, beforeSculpt, beforeDetailed) {
   // MToon palette only. Never bake Mazat's facial field into a foreign rig.
   if (shading?.preset === "AAA Anime" && !imported) {
     const { hybrid } = await import("./detailed/hybrid.js");
-    length = hybrid(model, shading, changes, chunks, length, imageAt);
+    length = hybrid(model, shading, changes, chunks, length, imageAt, subtleNose);
   }
+  identifyBuild(doc, p, rig, requestedBase);
   const packed = packAvatar(doc, chunks, length, portrait);
   const result = changes.size ? replaceTextures(packed, changes) : packed;
   if (isDetailed) return runtime.compact(result);

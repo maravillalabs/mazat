@@ -45,50 +45,6 @@ async function save(name, data) {
   return reply({ file: destination });
 }
 server.tool(
-  "list_items",
-  "Browse .mazatitem source archives. For fitted IDs to use in a character recipe, start with find_assets.",
-  { query: z.string().default("") },
-  async ({ query }) => {
-    const { items } = JSON.parse(
-      await readFile(path.join(root, "public/library/index.json"), "utf8"),
-    );
-    return reply(
-      items
-        .filter((x) =>
-          (x.label + " " + x.category)
-            .toLowerCase()
-            .includes(query.toLowerCase()),
-        )
-        .map(({ id, label, category, file, thumbnail }) => ({ id, label, category, file, thumbnail })),
-    );
-  },
-);
-server.tool(
-  "search_stock",
-  "Raw resources only. For wearable clothing or hair start with find_assets.",
-  {
-    query: z.string(),
-    offset: z.number().int().nonnegative().default(0),
-  },
-  async ({ query, offset }) => {
-    const all = JSON.parse(
-      await readFile(
-        path.join(root, "public/library/stock/index.json"),
-        "utf8",
-      ),
-    );
-    const matches = all.filter((x) =>
-      (x.label + " " + x.category + " " + x.source)
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-    );
-    return reply({
-      total: matches.length,
-      resources: matches.slice(offset, offset + 25),
-    });
-  },
-);
-server.tool(
   "find_assets",
   "Start here for a brief. Search several names at once for complete cuts, Anime face designs, makeup, ears, facial hair, hats, optics, eyewear, hair accessories or fitted clothes. Editor tabs like Belts include their companion slots. Pass terms like ['Long layers','Peach tea','hoodie'] or a tag like ['Cozy'] with slot Tops. Merge the chosen set fields. For a mixed pair, use sides[sideKey] for the wearer’s side and pairs[sideKey] for the opposite ID.",
   {
@@ -100,7 +56,7 @@ server.tool(
 );
 server.tool(
   "list_pieces",
-  "Inspect a fitted ID for alternate finishes, textures and dyes. Set compact=true to browse names. Use the finish ID in wear and that finish’s dye keys in tints. Use find_assets for Anime hair.",
+  "Inspect a fitted ID for alternate finishes, textures and dyes. Set compact=true to browse names. Use the finish ID in wear and that finish’s dye keys in tints. Use find_assets for hairstyles.",
   {
     slot: z.string().default(""),
     compact: z.boolean().default(false),

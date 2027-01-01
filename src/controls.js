@@ -1,9 +1,10 @@
-import { libraryUrl } from "./library-url.js";
+import { libraryImage } from "./library-url.js";
+import { guideFile } from "./asset-ids.js";
 import { headpieceColors, earringColors } from "./signature-head-data.js";
 import { canSeparate, clearSides, equipped, opposite, setSideOption, setWornSide, traitSlot, wearKey, wornSide } from "./sides.js";
 import { printHats, hatPalette, printCuts, prints, setPrint } from "./patterns.js";
 import { detailed, fullCut, fullCuts, detailedDefaults } from "./detailed/settings.js";
-import { detailedPanel, resetDetailed } from "./detailed/panel.js";
+import { detailedPanel, resetDetailed, hairMotionPanel } from "./detailed/panel.js";
 import { traits, enabled, earDefaults, hatDefaults, hasMount, fitsComms, commsFor, faceGearColors, neckWrap, fitFaceGear, singleEyewear } from "./traits.js";
 import {
   builds,
@@ -15,7 +16,7 @@ import {
   physiques,
   sculptSettings,
 } from "./physiques.js";
-import { bald, defaultScalp, hairRack, hairColors } from "./hair.js";
+import { bald, hairRack, hairColors } from "./hair.js";
 import { t } from "./i18n.js";
 import {
   tintAll,
@@ -34,10 +35,9 @@ import {
 import { shadingFor, presets, shaderChoices, ranges, shadowColors } from "./shading.js";
 import { selectPiece, clothes, companions, styles } from "./pieces.js";
 import {
-  cast,
   features,
   findModel,
-  brows,
+  browStyles,
   irises,
   naturalLip,
   detailedStarter,
@@ -151,7 +151,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         const image = node("img", "");
         image.alt = "";
         image.loading = "lazy";
-        image.src = libraryUrl(img);
+        libraryImage(image, img);
         btn.append(image);
         if (background) image.style.backgroundColor = background;
       }
@@ -206,7 +206,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
   const stock = findModel(p.base);
   const detailUI =
     stock && p.build === detailed
-      ? detailedPanel({ root, node, p, stock, change, lib, libraryUrl, options, heading, hexInput })
+      ? detailedPanel({ root, node, p, stock, change, lib, libraryImage, options, heading, hexInput })
       : null;
   function skinPicker() {
     if (!parts.skin || lib.importOnly) return;
@@ -532,18 +532,12 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     const tabs = hair ? styles : { ...clothes, Hats: "Hats", Headpieces: "Hair accessories", FaceGear: "Face gear", Earrings: "Earrings" },
       field = hair ? "locks" : "wear",
       defaultSlot = hair ? "AllHair" : "Tops";
-    const shaved = hair && p.locks?.AllHair === bald;
-    const slot =
-      (hair && detailUI) || (shaved && root.dataset[field] === "Base")
-        ? defaultSlot
-        : root.dataset[field] || defaultSlot;
+    const slot = hair ? defaultSlot : root.dataset[field] || defaultSlot;
     root.dataset[field] = slot;
-    const chosen = hair && detailUI ? { AllHair: fullCut(p) } : p[field] || {};
+    const chosen = hair ? { AllHair: fullCut(p) } : p[field] || {};
     const row = node("div", "slot-tabs");
     const order = hair
-      ? detailUI
-        ? []
-        : Object.keys(styles)
+      ? []
       : [
           "Tops",
           "Bottoms",
@@ -573,7 +567,6 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     };
     for (const key of order) {
       const label = tabs[key];
-      if (shaved && key === "Base") continue;
       if (
         key !== "FaceGear" &&
         key !== "Hats" &&
@@ -713,51 +706,16 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       chosen[slot],
     );
     let tiles = entries.map((x) => ({
-      label: hair
-        ? x.label
-        : x.id === "InnerTop-003" && stock.body === "Male"
-          ? "Ribbed tank"
-          : cutName(x),
+      label: hair ? x.label : cutName(x),
       id: x.id,
       value: x.id,
-      img:
-        "pieces/" +
-        x.id +
-        (x.id === "InnerTop-003" && stock.body === "Male" ? "-male" : "") +
-        ".webp",
+      img: "pieces/" + x.id + ".webp",
     }));
-    // A rig supplies a hairstyle, but its bundled costume is only for
-    // reopening legacy projects. The clothing rack uses fitted pieces.
-    if (hair && slot === defaultSlot) {
-      tiles.unshift(
-        ...cast.map((m) => ({
-          id: m.id,
-          value: m.id,
-          label: m.style,
-          img: "pieces/" + m.id + ".webp",
-        })),
-      );
-    }
     if (hair) {
-      tiles = hairRack(tiles, chosen[slot], !!detailUI);
-      if (detailUI)
-        tiles = tiles
-          .filter((tile) => fullCuts.has(tile.id))
-          .map((tile) => {
-            const cut = fullCuts.get(tile.id);
-            return { ...tile, label: cut.label, img: "detailed/hair/" + cut.parent + ".webp" };
-          });
-    }
-    if (slot === "AllHair") tiles.unshift({ label: bald, value: bald });
-    if (!hair || !["Front", "Back", "AllHair", "Base"].includes(slot)) {
-      tiles.unshift({ label: "None", value: "" });
-    }
-    const selected =
-      chosen[slot] ||
-      (slot === "Base" ? defaultScalp : "") ||
-      (hair && !chosen.Front && !chosen.Back && slot === defaultSlot
-        ? p.style
-        : "");
+      tiles = hairRack(tiles).map(tile => ({ ...tile, img: guideFile(tile.id, "webp") }));
+      tiles.unshift({ label: bald, value: bald });
+    } else tiles.unshift({ label: "None", value: "" });
+    const selected = chosen[slot] || "";
     heading(
       tabs[slot],
       tiles.find((x) => x.value === selected)?.label ||
@@ -805,12 +763,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         delete root.dataset.companion;
         delete root.dataset.opposite;
         change((q) => {
-          if (hair && detailUI && value && !findModel(value)) {
-            q.locks = { AllHair: value };
-          } else if (hair && findModel(value)) {
-            q.locks = chosen.Base ? { Base: chosen.Base } : {};
-            q.style = value;
-          } else if (value || chosen[slot] || (!hair && slot === "Onepiece" && !Object.keys(chosen).length))
+          if (value || chosen[slot] || (!hair && slot === "Onepiece" && !Object.keys(chosen).length))
             selectPiece(q, slot, value, lib.pieces);
         });
       },
@@ -1068,6 +1021,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       }
     }
     if (detailUI) {
+      detailUI.face("head", "Head shape");
       detailUI.face("eye", "Eye shape");
       detailUI.face("iris", "Iris style");
     }
@@ -1089,24 +1043,23 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     }
     heading("Eye color");
     options(
-      [...(detailUI ? [{ label: "Base", value: "" }] : []), ...colors(eyeTones)],
+      [...(stock ? [{ label: "Base", value: "" }] : []), ...colors(eyeTones)],
       p.eyeColor,
       set("eyeColor"),
     );
     sliders(["eyeSize", "spacing", "tilt"]);
     if (detailUI) detailUI.face("brow", "Eyebrows");
     else heading("Eyebrows");
-    if (!lib.importOnly && (!detailUI || detailUI.r.brow === "base"))
-      options(
-        brows.map((n) => ({
-          value: n,
-          label: t("Brow") + " " + n,
-          img: "features/brow-" + n + ".png",
+    if (!lib.importOnly && (!detailUI || (detailUI.r.brow === "base" && p.brow))) {
+      // An imported saved mask on Anime has a single matching design here.
+      const masks = detailUI ? browStyles.filter(row => row.mask === p.brow) : browStyles;
+      options([
+        { value: 0, label: "Base" },
+        ...masks.map(({ mask, name }) => ({
+          value: mask, label: name, img: "features/brow-" + mask + ".png",
         })),
-        p.brow,
-        set("brow"),
-        "patterns",
-      );
+      ], p.brow, set("brow"), "patterns");
+    }
     if (parts.brows) browPalette();
     sliders(["browHeight", "browAngle"]);
     if (detailUI) detailUI.face("mouth", "Mouth shape");
@@ -1147,7 +1100,10 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         "swatches hair-colors",
       );
     }
-    if (detailUI && !shaved) detailUI.hair();
+    if (stock && !shaved) {
+      hairMotionPanel({ p, change, options, heading });
+      detailUI?.hair();
+    }
     if (parts.face && !shaved) sliders(groups.Hair);
   } else if (tab === "Body" && (parts.skin || (parts.face && parts.body))) {
     if (stock) {
@@ -1207,8 +1163,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         btn.setAttribute("aria-pressed", preset === sculpt.preset);
         const img = node("img", "");
         img.alt = "";
-        img.onerror = () => img.remove();
-        img.src = libraryUrl("models/sculpt-" + stock.body + "-" + preset + ".webp");
+        libraryImage(img, "models/sculpt-" + stock.body + "-" + preset + ".webp", () => img.remove());
         btn.append(img, node("span", "", preset));
         btn.onclick = () => change((q) => (q.sculpt = { preset }), "sculpt.preset");
         grid.append(btn);
@@ -1325,12 +1280,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     if (fitted)
       materials.push(
         ...activeMaterials(p, lib.pieces || [])
-          .filter((m) => m.layer && !materials.some((v) => v.key === m.key))
-          .map((m) =>
-            stock.body === "Male" && m.key === "InnerTop-003.layer"
-              ? { ...m, label: "Ribbed tank" }
-              : m,
-          ),
+          .filter((m) => m.layer && !materials.some((v) => v.key === m.key)),
       );
     if (!materials.length) return;
     const order = Object.keys(clothes);

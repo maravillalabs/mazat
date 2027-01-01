@@ -17,7 +17,7 @@ Use the exact manifest ID including its hash suffix. Compare each model with `re
 
 The PS2 editor uses the Mazat shader at the viewport resolution. Preserve nearest sampling on the low-resolution textures and render the scene at native resolution. The VRM carries reduced geometry, textures and vertex colors. A generic MToon viewer chooses its own resolution and lighting.
 
-## Anime playback
+## Hair and expression playback
 
 Keep the original VRM, its baked makeup, expression shapes, skin weights and `VRMC_springBone`. Read the kit's AGENTS.md for each model's exported response and hair chain count. The editable project can say `auto` while the export says `expressive`. [See the export checks](../../../docs/anime-detailed.md#check-an-export).
 

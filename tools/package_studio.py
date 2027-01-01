@@ -13,7 +13,16 @@ def package():
     library = ROOT / "public/library"
     files = sorted(p for p in library.rglob("*") if p.is_file())
     output = GENERATED / "Mazat.zip"
-    shutil.copyfile(GENERATED / "studio-base.zip", output)
+    base = GENERATED / "studio-base.zip"
+    # Reject a stale editor before replacing a previously verified download.
+    with ZipFile(base) as archive:
+        for key in ("tools/mcp.js", "dist/index.html"):
+            if archive.read(key) != (ROOT / key).read_bytes():
+                raise RuntimeError(f"Stale {key} in desktop package. Run npm run build first.")
+        if any(key.startswith("public/") or key in ("src/source-identity.js", "src/source-ids.json")
+               for key in archive.namelist()):
+            raise RuntimeError("Unexpected source library in desktop package. Run npm run build first.")
+    shutil.copyfile(base, output)
     with ZipFile(output, "a", compression=ZIP_DEFLATED, compresslevel=4) as archive:
         for path in files:
             archive.write(path, path.relative_to(ROOT).as_posix())
@@ -26,6 +35,7 @@ def package():
             "dist/index.html", "launch.py", "START HERE.txt", "AGENTS.md", "tools/mcp.js",
             "tools/create.mjs", "tools/pieces.mjs", "tools/find.mjs",
             "tools/qa-hair-motion.mjs", "src/integration/vrm/springs.mjs",
+            "src/retired-wardrobe.js", "src/wardrobe-archive.json",
             "examples/wardrobe.json", "examples/anime-detailed.json",
             "examples/anime.json", "examples/asymmetric.json", "docs/accessories.md",
             "docs/anime-detailed.md", "docs/tactical-gear.md",

@@ -1,31 +1,30 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { readAvatar } from "../src/avatar.js";
+import { fabricKey } from "../src/asset-ids.js";
 import { stream } from "../src/fit.js";
 import { bindMatrices } from "../src/sculpt.js";
 import { imageAt } from "../src/compose.js";
-import { breathing, relaxLeg } from "../src/idle.js";
-import { matrices, surface, contactLength, sampleMotions } from "./shirt-poses.mjs";
+import { breathing } from "../src/idle.js";
+import { matrices, surface, contactLength, sampleMotions, withRelaxedIdle } from "./shirt-poses.mjs";
 
 // Keep the original full twist as a separate regression case even when the
 // editor uses the relaxed version. Walking and running exercise both leads.
 export async function skirtPoses(sweep = false) {
   const frames = await sampleMotions([
-    [breathing, "Breathing", sweep ? null : 5, 0.5],
+    [breathing, "Breathing", null],
     ["studio-243", "Standing", 2],
     ["studio-215", "Walk", sweep ? null : 6],
-    ["studio-208", "Run", sweep ? null : 8],
+    // The leading knee is most exposed between the old eight samples.
+    // The run loop is short enough to include every frame on a fast pass.
+    ["studio-208", "Run", null],
     ["studio-251", "Crouch", 1],
     ["studio-184", "Sit", 1],
   ]);
-  const result = [];
-  for (const frame of frames) {
-    result.push(frame);
-    if (frame.id === breathing) {
-      const rotations = {};
-      for (const [bone, q] of Object.entries(frame.rotations)) rotations[bone] = relaxLeg(bone, q.clone());
-      result.push({ ...frame, label: "Relaxed idle", rotations });
-    }
-  }
+  // Keep five evenly spaced samples and both peaks of the inward twist.
+  const last = frames.findLast(f => f.id === breathing).frame;
+  const peaks = new Set([110, 140]);
+  for (let i = 0; i < 5; i++) peaks.add(Math.round((i + 0.5) * last / 5));
+  const result = withRelaxedIdle(sweep ? frames : frames.filter(f => f.id !== breathing || peaks.has(f.frame)));
   for (const side of ["left", "right"])
     result.push({
       label: "High knee", side,
@@ -37,7 +36,7 @@ export async function skirtPoses(sweep = false) {
   return result;
 }
 
-export const limits = { flipped: 1, crushed: 15, contact: 5 };
+export const limits = { flipped: 1, crushed: 15, hemFlipped: 1, contact: 5 };
 
 export function needsReview(score) {
   return Object.entries(limits).some(([metric, limit]) => score[metric] > limit);
@@ -90,15 +89,18 @@ function visible({ tex: [a, b, c], visible }) {
 // Compare the triangle's oriented area with a locally rigid copy of the
 // same triangle. A skirt lifting with the knee is not a fold. Projecting
 // against the bind normal alone would classify a seated panel as collapsed.
-function panels(pose, part, hip, knee) {
-  const result = [];
+function panels(pose, part, hip, knee, measured, hem) {
   const h = hip.y - knee.y;
   const centre = vec();
   for (const face of pose([])) {
     centre.setScalar(0);
     for (const p of face.rest) centre.addScaledVector(p, 1 / 3);
-    if (centre.y < knee.y - 0.13 * h || centre.y > hip.y + 0.14 * h ||
+    if (centre.y > hip.y + 0.14 * h ||
         Math.abs(centre.x) > 1.2 * hip.x || Math.abs(centre.z) < 0.58 * hip.x || !visible(face)) continue;
+    // Measure the long front panel separately. A fold further down the
+    // shins otherwise disappears behind a good reading above the knees.
+    const below = centre.y < knee.y - 0.13 * h;
+    if (below && centre.z < hip.z) continue;
     const n = area(face.rest).clone(), size = n.length();
     if (size < 1e-8 || Math.abs(n.z) < 0.45 * size) continue;
     const weights = new Map();
@@ -108,9 +110,8 @@ function panels(pose, part, hip, knee) {
         const j = part.indices[i];
         weights.set(j, (weights.get(j) || 0) + part.weights[i] / 3);
       }
-    result.push({ face, n: n.normalize(), size, weights: [...weights] });
+    (below ? hem : measured).push({ face, n: n.normalize(), size, weights: [...weights] });
   }
-  return result;
 }
 
 function strain(panels, bones) {
@@ -136,17 +137,17 @@ function strain(panels, bones) {
 export function scoreSkirt(bytes, frames, id) {
   const rig = skirtRig(readAvatar(bytes));
   const { hip, knee, parts, model, skin } = rig;
-  const cloth = [], body = [], measured = [];
+  const cloth = [], body = [], measured = [], hem = [];
   for (const q of parts) {
     const m = model.doc.materials[q.material], f = m.extras?.mazatFabric;
     const bare = /_Body_\d+_SKIN/.test(m.name);
-    if (!bare && !f?.skirt && !(id && f?.key.startsWith(id + "."))) continue;
+    if (!bare && !f?.skirt && !(id && f?.key.startsWith(fabricKey(id, true) + "."))) continue;
     const part = geometry(model, q);
     if (!bare && !f?.skirt && part.pos.length === 5035 * 3) continue;
     const pose = surface(part, {
       include: (ids, pos) => ids.some((i) =>
         pos[i * 3 + 1] < hip.y + hip.x * 0.86 &&
-        pos[i * 3 + 1] > knee.y * 0.4 &&
+        pos[i * 3 + 1] > 0 &&
         (!bare || Math.abs(pos[i * 3]) < hip.x * 3)),
     });
     if (bare) {
@@ -162,13 +163,18 @@ export function scoreSkirt(bytes, frames, id) {
       if (Math.abs(1 - sum) > 0.0001) throw Error("Non-unit weights " + sum);
     }
     cloth.push(pose);
-    measured.push(...panels(pose, part, hip, knee));
+    panels(pose, part, hip, knee, measured, hem);
   }
   if (!measured.length || !body.length) throw Error("No visible skirt panels or skin");
   return frames.map(({ rotations }) => {
     const bones = matrices(rig, rotations);
     const faces = cloth.flatMap((apply) => apply(bones));
     const skinFaces = body.flatMap((apply) => apply(bones));
-    return { ...strain(measured, bones), contact: contactLength(faces, skinFaces) };
+    const lower = hem.length ? strain(hem, bones) : null;
+    return {
+      ...strain(measured, bones),
+      ...(lower && { hemFlipped: lower.flipped, hemCrushed: lower.crushed }),
+      contact: contactLength(faces, skinFaces),
+    };
   });
 }

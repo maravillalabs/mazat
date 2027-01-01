@@ -30,7 +30,7 @@ if (!isMainThread) {
     parentPort.postMessage([row.body + "/" + row.top, [...cells].sort((a, b) => a - b)]);
   }
 } else {
-  const rows = outfits();
+  const rows = outfits(undefined, true);
   const jobs = 5;
   const results = [];
   await Promise.all(Array.from({ length: jobs }, (_, i) =>

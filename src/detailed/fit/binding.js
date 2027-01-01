@@ -90,13 +90,13 @@ export function conform(r, kit, skin, g, part) {
         x = src.POSITION[k] / unit;
       const t = smooth(0.858, 0.755, y) * smooth(0.015, 0.093, Math.abs(x)) * smooth(0.59, 0.708, y);
       if (t <= 0) continue;
-      const side = s === "F" ? (x > 0 ? 113 : 148) : x > 0 ? 186 : 204;
-      const other = (s === "F" ? 261 : 390) - side;
+      const side = r.joints.thighs[x > 0 ? 0 : 1];
+      const other = r.joints.thighs[x > 0 ? 1 : 0];
       let target = -1;
       for (let i = a; i < a + 4; i++) if (j[i] === side) target = i;
       if (target < 0) continue;
       for (let i = a; i < a + 4; i++)
-        if (j[i] === 1 || j[i] === other) {
+        if (j[i] === r.joints.hips || j[i] === other) {
           const q = w[i] * t * 0.82;
           w[target] += q;
           w[i] -= q;
@@ -121,7 +121,7 @@ export function skirts(r, kit, g, part) {
     v = part.src.POSITION,
     F = r.sex === "F",
     u = F ? 1 : 1.166;
-  const ids = [1, F ? 113 : 186, F ? 148 : 204, F ? 138 : 187, F ? 173 : 205];
+  const ids = [r.joints.hips, ...r.joints.thighs, ...r.joints.knees];
   const map = new Map();
   for (let k = 0, a = 0; k < v.length; k += 3, a += 4) {
     const x = v[k] / u,
@@ -148,7 +148,11 @@ export function skirts(r, kit, g, part) {
     if (influence < 0.005) continue;
     // Keep the front over the bent kneecap. Let the rear panel travel with
     // the shin earlier, so the shin never shears sideways through a long cut.
-    const follow = cloak ? 0.9 : 0.985 - 0.24 * far;
+    // The vented back of the trench is cut in two. Lifting both tails
+    // with the ankle makes them swing through each other in a crouch.
+    const relief = part.row.id === "Tops-Trench"
+      ? 1 - 0.95 * smooth(-0.023, -0.131, z) * smooth(0.821, 0.682, y) : 1;
+    const follow = cloak ? 0.9 : (0.985 - 0.24 * far) * relief;
     const low = smooth(0.536 - 0.092 * front, 0.42 - 0.103 * front, y);
     const weights = [
       1 - follow,

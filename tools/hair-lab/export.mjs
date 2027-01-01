@@ -11,7 +11,11 @@ import { stream } from "../../src/fit.js";
 export const base = fileURLToPath(new URL("../../", import.meta.url));
 export const out = resolve(base, labPath);
 export const load = async (path) => new Uint8Array(readFileSync(resolve(base, "public/library", path)));
-export const lib = JSON.parse(new TextDecoder().decode(await load("index.json")));
+// Only avatar composition and fit checks need the installed library.
+let catalogIndex;
+export function library() {
+  return (catalogIndex ??= JSON.parse(readFileSync(resolve(base, "public/library/index.json"), "utf8")));
+}
 export function character(key, tone = "honey", male = catalog[key].male || false) {
   const c = catalog[key],
     dye = looks[tone];
@@ -27,7 +31,7 @@ export function character(key, tone = "honey", male = catalog[key].male || false
   });
   // Wardrobe probes can put any haircut on either rig. Only the male
   // starter actually wears this tank.
-  if (salonStudy && male && c.male) p.tints["InnerTop-003.layer"] = "#273147";
+  if (salonStudy && male && c.male) p.tints["InnerTop-Rib.layer"] = "#273147";
   // Dye the base material of the two fixed probe rigs. Stock and
   // experimental renders share the same settings, including tips.
   if (salonStudy && (tone === "studio" || tone === "inlay")) {
@@ -58,11 +62,12 @@ export function character(key, tone = "honey", male = catalog[key].male || false
       },
     });
     p.lip = "#d45862";
-    p.tints["Tops-028.0"] = "#443953";
+    p.tints["Tops-Iris.0.primary"] = "#443953";
   }
   return p;
 }
 export async function exportCut(p, pilot) {
+  const lib = library();
   if (!pilot) return compose(p, lib, load);
   const session = { ...pilot, base: p.locks.AllHair };
   const raw = await study.run(session, () => compose(p, lib, load));

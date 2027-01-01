@@ -1,4 +1,5 @@
 import { Matrix4, Vector3 } from "three";
+import { hairCollisionGroups } from "./collisions.js";
 import { bindMatrices } from "../../sculpt.js";
 import { hairMotionFor } from "../settings.js";
 import { number } from "./catalog.js";
@@ -53,33 +54,6 @@ export function clearHairSprings(doc) {
   if (ext?.springs) ext.springs = ext.springs.filter((s) => s.name !== "Hair");
 }
 
-// Reuse the avatar's collision spheres. Reject an entire group if a guide
-// starts inside one of its spheres, avoiding a pop on the first tick.
-function collisionGroups(ext, skin, bind) {
-  const spheres = (ext.colliders || []).map(({ node, shape }) => {
-    const i = skin.joints.indexOf(node);
-    if (i < 0 || !shape.sphere) return null;
-    const matrix = new Matrix4().fromArray(bind, i * 16).invert();
-    return {
-      center: new Vector3(...shape.sphere.offset).applyMatrix4(matrix),
-      radius: shape.sphere.radius * matrix.getMaxScaleOnAxis(),
-    };
-  });
-  return (points, radius) => {
-    const groups = [];
-    for (const [i, g] of (ext.colliderGroups || []).entries()) {
-      if (!/_(Head|Neck|UpperChest|Spine|UpperArm)$/.test(g.name)) continue;
-      let gap = Infinity;
-      for (const c of g.colliders) {
-        if (!spheres[c]) continue;
-        for (const v of points) gap = Math.min(gap, spheres[c].center.distanceTo(v) - spheres[c].radius);
-      }
-      if (gap > radius + 0.002 && gap < 0.21) groups.push(i);
-    }
-    return groups;
-  };
-}
-
 // Skinning is additive only in the sense of motion. A new joint inherits
 // its source's rest axes and the split weights sum to the original amount.
 // A player without VRM spring support gets the original drape even in a pose.
@@ -108,7 +82,10 @@ export function springHair(model, frame, row, mesh, arrays, p) {
   const profile = frame.layer ? setting : row.motion;
   const [amount, stiffness, drag] = profile === "dynamic" ? dynamic(id) : mode[profile];
   const skin = d.skins[frame.node.skin], bind = bindMatrices(model, skin);
-  const collisions = collisionGroups(ext, skin, bind);
+  const collisions = hairCollisionGroups(ext, (node) => {
+    const i = skin.joints.indexOf(node);
+    return i < 0 ? null : new Matrix4().fromArray(bind, i * 16).invert();
+  });
   const { skinIndex: index, skinWeight: weight, position } = arrays;
   const scale = frame.scale * 0.001, origin = new Vector3(...frame.delta);
   const matrices = [], sources = [];

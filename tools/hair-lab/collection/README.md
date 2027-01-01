@@ -1,6 +1,22 @@
 # Lab 11 · Mixed collection
 
-These 60 styles ship in Anime. The studio renders drafts in a separate export session under the ignored `exports/hair-lab-05/` directory. The editor and desktop ZIP load only the approved bakes. From the repository root, use `node tools/bake-hair.mjs . --check` to verify all bakes or append a specific ID such as `AllHair-curtains`. After reviewing a change, run `node tools/bake-hair.mjs . AllHair-curtains` to update that style.
+Anime, Chibi and PS2 share these 60 styles. The editor and desktop ZIP load the approved guides. Hair Lab renders drafts in a separate export session under the ignored `exports/hair-lab-05/` directory.
+
+## Rebuild the guides
+
+The baker uses the cut recipes, the procedural curl foundations in [coiled-hair.mjs](../../coiled-hair.mjs), and the authored outline weights in `outlines.bin` beside this file. The outline weights follow the fixed cut order in [cuts.json](../../../src/detailed/hair/cuts.json). Keep that order stable.
+
+From the repository root with Node 24 and the project dependencies installed, run any of the following.
+
+- `node tools/bake-hair.mjs --hashes` prints the SHA-256 digest of each rebuilt guide without reading or writing the installed library.
+- `node tools/bake-hair.mjs --check` compares each rebuilt guide byte for byte with the installed copy. Append a haircut ID to check just that style.
+- `node tools/bake-hair.mjs . AllHair-curtains` writes the approved change for Curtain Part. Use this only after reviewing a change. Omitting the IDs in write mode replaces every guide.
+
+Avatar exports, fitting and visual comparisons still require the installed library.
+
+## Check motion
+
+Run `npm run qa:hair` for Anime and `npm run qa:hair -- --compact` for Chibi and PS2. Both checks exercise each hairstyle on both bodies. The compact check reloads each exported VRM to include the final proportions, mesh reduction, joint weights and colliders. Append `--full` after the npm argument separator to check for differences at 30, 60 and 120 fps. Use `--verbose` to print each result in millimetres.
 
 ## Review a cut
 

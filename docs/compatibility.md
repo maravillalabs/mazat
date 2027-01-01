@@ -4,10 +4,20 @@ For a new import start with the [current kit workflow](../.agents/skills/import-
 
 ## Check a current character
 
+[Asset IDs](asset-identity.md) are available in native export metadata. Use the VRM humanoid, expression and material bindings for animation and rendering. Check any custom importer that matches exact mesh names.
+
 - The browser, desktop editor and Three.js kit share Mazat's loader for self-contained VRM 1.0 characters. The kit installs Three.js r180 and copies the loader with its `vrm/` folder. Start with `previewMazat` for reference lighting or `loadMazat` in your own scene. Existing integrations keep their installed loader until you update them.
 - Read `style` and `shading` separately in `manifest.json`. Current Anime uses `AnimeDetailed`. Its default shader is AAA Anime. Use the project or kit for the exact choice. The older test labels below describe those historical builds.
 - Check the current 768 × 896 reference, garment perimeters, hair outline masks and eye accessories with the character facing forward. Check the wearer’s left and right from both sides. Keep the fitted items in the supplied mesh.
 - For [Anime hair motion](anime-detailed.md#check-an-export), compare the kit’s chain count with the exported VRM, then pose the head and watch it settle. The kit PNG is a still. [Accessory settings](accessories.md) and the Auto choice stay editable in the project.
+
+## Chibi and PS2
+
+Chibi and PS2 use 12 Mazat brow masks on independently generated brow surfaces. Height and angle edits follow the forehead in both the editor and the exported mesh. Older projects select the nearest current shape on load. A previously exported VRM keeps its embedded geometry and images. To use the new brows, reopen the editable project and export again.
+
+For PS2, compare the side of the face receiving light with the reference PNG. Skin, hair and brows each have their own shading. Only metal jewellery should show a gold glint. If the skin looks metallic or the light is reversed in Unreal, generate a fresh kit and check its Studio scene in a new folder. Using an older copy of the importer can recreate the old materials.
+
+We checked Pip (Chibi) and a male PS2 character wearing gold studs in Blender 4.3.2, Unity 6000.3.12f1 URP and Unreal 5.5.4. Both characters rendered and reopened in all three editors. Unity and Unreal also passed blink and brow expression checks. The final Windows previews used software rendering. Texture filtering, dithering and fine outline widths vary by renderer. Packaged games and other platforms need separate checks.
 
 ## Historical style checks on 17 December 2026
 

@@ -1,5 +1,3 @@
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -8,6 +6,10 @@ import { salonStudy, labPath, catalog, cuts, controls, looks, stem } from "./cas
 export const base = fileURLToPath(new URL("../../", import.meta.url));
 export const folder = resolve(base, labPath);
 export async function stage(fn) {
+  // Offline baking also shares the measurement helpers from this module.
+  // Load the browser and native bundler only for an actual render session.
+  const { chromium } = await import("playwright-core");
+  const { createServer } = await import("vite");
   const server = await createServer({
     root: base,
     configFile: false,

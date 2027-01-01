@@ -12,6 +12,11 @@ ROOT = Path(__file__).resolve().parent
 
 
 class EditorFiles(SimpleHTTPRequestHandler):
+    # Reuse connections when the face and wardrobe grids load dozens of
+    # thumbnails. With HTTP/1.0 each thumbnail opened a new local socket.
+    protocol_version = "HTTP/1.1"
+    timeout = 15
+
     def do_GET(self):
         if urlsplit(self.path).path != "/workspace.json":
             return super().do_GET()

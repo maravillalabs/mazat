@@ -7,8 +7,8 @@ const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: t
 renderer.setSize(768, 896);
 const loader = new GLTFLoader().register(parser => new MazatPlugin(parser));
 
-window.capture = async ({ body, id, slot }) => {
-  const gltf = await loader.loadAsync("/model.vrm");
+window.capture = async ({ body, id, slot }, bytes) => {
+  const gltf = await loader.parseAsync(bytes, "");
   const vrm = gltf.userData.vrm;
   let pass;
   try {
@@ -24,8 +24,8 @@ window.capture = async ({ body, id, slot }) => {
     }
     vrm.update(0);
     const unit = body === "Male" ? 1.17 : 1;
-    const hood = slot === "Outerwear" && /Hood|Ghillie|Rain|Initial_01[345]/.test(id);
-    const high = hood ? 1.76 : 1.47;
+    const hood = slot === "Outerwear" && /Hood|Ghillie|Rain|Dusk|Neko/.test(id);
+    const high = hood ? 1.81 : 1.47;
     // Include long coats, but keep a consistent close view of normal hems.
     let low = 0.62;
     for (const mesh of doc.meshes) for (const p of mesh.primitives) {
@@ -44,7 +44,11 @@ window.capture = async ({ body, id, slot }) => {
       scene.updateMatrixWorld(true);
       if (pass) pass.render(camera);
       else renderer.render(scene, camera);
-      if (renderer.getContext().isContextLost()) throw Error("WebGL context lost");
+      const gl = renderer.getContext();
+      if (gl.isContextLost()) throw Error("WebGL context lost");
+      const error = gl.getError();
+      if (error !== gl.NO_ERROR)
+        throw Error(`WebGL error ${error} rendering ${id} (${yaw ? "back" : "front"})`);
       shots.push(renderer.domElement.toDataURL("image/webp", 0.94).split(",")[1]);
     }
     return shots;

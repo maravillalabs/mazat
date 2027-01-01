@@ -17,11 +17,11 @@
     "reach": 0.29
   },
   "wear": {
-    "InnerTop": "InnerTop-005",
-    "InnerBottom": "InnerBottom-001",
-    "Tops": "Tops-115126bfcfd4b272",
-    "Bottoms": "Bottoms-97b6fb69a0bf238f",
-    "Shoes": "Shoes-007",
+    "InnerTop": "InnerTop-Band",
+    "InnerBottom": "InnerBottom-Brief",
+    "Tops": "Tops-Apex",
+    "Bottoms": "Bottoms-Circuit",
+    "Shoes": "Shoes-Kickflip",
     "AccessoryNeck": "AccessoryNeck-Compass",
     "AccessoryWaist": "AccessoryWaist-Meridian",
     "AccessoryCharm": "AccessoryCharm-Fox",

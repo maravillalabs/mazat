@@ -8,11 +8,11 @@ if (git("branch", "--show-current") !== "main" || git("status", "--porcelain"))
   throw Error("Deploy from a clean main checkout.");
 const remote = () => git("ls-remote", "https://github.com/maravillalabs/mazat.git", "refs/heads/main");
 if (!remote().startsWith(sha + "\t"))
-  throw Error("Deploy the published main revision so the library downloads match.");
+  throw Error("Deploy the published main revision so the site and desktop release match.");
 
 function npm(...args) {
   execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
-    stdio: "inherit", env: { ...process.env, MAZAT_PAGES_SHA: sha },
+    stdio: "inherit",
   });
 }
 npm("test");

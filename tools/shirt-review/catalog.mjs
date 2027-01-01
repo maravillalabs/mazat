@@ -1,6 +1,6 @@
-import { sculptStarter } from "../../src/catalog.js";
+import { detailedStarter } from "../../src/catalog.js";
 import { selectPiece } from "../../src/pieces.js";
-import { cutName, rackEntries, wardrobeCatalog } from "../../src/wardrobe.js";
+import { cutName, finishes, rackEntries, wardrobeCatalog } from "../../src/wardrobe.js";
 import { load } from "../shirt-model.mjs";
 
 const json = async file => JSON.parse(new TextDecoder().decode(await load(file)));
@@ -13,11 +13,12 @@ export function lineup() {
   for (const [slot, category] of Object.entries(groups)) {
     const cuts = new Map();
     for (const body of ["Female", "Male"]) {
-      for (const row of rackEntries(catalog, slot, body)) {
-        const label = body === "Male" && row.id === "InnerTop-003" ? "Ribbed tank" : cutName(row);
-        const key = row.family ?? row.id;
-        if (!cuts.has(key)) cuts.set(key, []);
-        cuts.get(key).push({ body, category, slot, label, id: row.id, key: body + "/" + row.id });
+      for (const tile of rackEntries(catalog, slot, body)) {
+        for (const row of finishes(catalog, tile, body)) {
+          const { id } = row;
+          if (!cuts.has(id)) cuts.set(id, []);
+          cuts.get(id).push({ body, category, slot, label: cutName(row), id, key: body + "/" + id });
+        }
       }
     }
     for (const group of cuts.values()) items.push(...group);
@@ -26,11 +27,10 @@ export function lineup() {
 }
 
 export function outfit({ body, slot, id }) {
-  const p = sculptStarter(body === "Male" ? "Rimor" : "Astrid");
-  p.sculpt = { preset: "Athletic" };
+  const p = detailedStarter(body === "Male" ? "Rimor" : "Yvette-Proto");
   // Use the actual picker so switches also remove obsolete dyes. Outerwear
   // gets the same plain T-shirt on both rigs to expose layering problems.
-  selectPiece(p, "Tops", groups[slot] === "Outerwear" ? "Tops-001" : "", catalog);
+  selectPiece(p, "Tops", groups[slot] === "Outerwear" ? "Tops-Crew" : "", catalog);
   selectPiece(p, slot, id, catalog);
   return p;
 }

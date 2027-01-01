@@ -5,6 +5,10 @@ import { coverage } from "./layers.js";
 // extra space occupied by visible fabric, independently on each limb.
 // Distances are millimetres in bind space before physique deformation.
 const pieces = {
+  "AccessoryArm-Rivet": "wrist",
+  "AccessoryArm-Remedy": "wrist",
+  "AccessoryArm-Taffeta": "wrist",
+  "AccessoryArm-Corolla": "watch",
   "AccessoryLeg-Relay": "thigh",
   "AccessoryLeg-Drop": "thigh",
   "AccessoryLeg-Aster": "thigh",
@@ -17,6 +21,7 @@ const pieces = {
 // A dress has one skirt spanning both legs. Only project outfits whose
 // trousers actually wrap each thigh, or the bands would stretch to the hem.
 const trouserSuits = new Set([
+  "Onepiece-Overalls", "Onepiece-Relay", "Onepiece-Flier",
   "Onepiece-109", "Onepiece-110", "Onepiece-Aviator", "Onepiece-a5920488d270de9b",
   "Onepiece-Initial_1001", "Onepiece-Initial_1002",
 ]);
@@ -184,6 +189,14 @@ export function fitLimbGear(model, maps, rig) {
       if (skin || arm || leg) supports.push({ skin, arm, leg, prim });
     }
   if (!gear.length) return;
+  // The detailed fitting pass runs after skinning. Keep its cuff samples
+  // on the same opaque sleeve panels as the initial fit, including when a
+  // short shirt shares the geometry of a long-sleeved pattern.
+  if (gear.some(g => g.kind === "wrist" || g.kind === "watch")) {
+    model.sleeveMaps = new Map();
+    for (const { arm, prim } of supports)
+      if (arm && maps.has(prim.material)) model.sleeveMaps.set(prim.material, maps.get(prim.material));
+  }
   // The seamless bodysuit can replace the material on part of the skin
   // rather than add a separate shell. Both subsets share one position
   // stream. Count both in the same body envelope.
@@ -238,3 +251,5 @@ export function fitLimbGear(model, maps, rig) {
     syncBounds(doc.accessors[a], p);
   }
 }
+
+export { count as limbColumns, rows as limbRows, project as projectLimb, local as limbLocal };

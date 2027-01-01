@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { medicPrint, packPrints, packShell, printPack } from "./pack-prints.mjs";
 import { equipment, makeEquipment } from "./equipment.mjs";
 import { loadouts, makeLoadout, loadoutPrints, finishes } from "./loadouts.mjs";
+import { drawLining, linedArmor, liningFile } from "./atelier-armor.mjs";
 import { CatmullRomCurve3, Vector3, ShapeUtils, Vector2 } from "three";
 import { encode } from "fast-png";
 const dir = "public/library/pieces/";
@@ -868,30 +869,30 @@ function build(rig, loaded, item) {
   return { file, n: pos.length / 3, count: tri.length, antenna, mounts };
 }
 const additions = [];
-const lining = (slot) => slot === "InnerTop" ? ["5c0fcddca72acd77.png"] : [];
+emit(dir + liningFile, (await drawLining()).png);
 for (const loaded of [false, true]) {
   const part = {
     map: "carrier.png",
     Astrid: build("Astrid", loaded),
     Rimor: build("Rimor", loaded),
   };
-  for (const slot of ["Outerwear", "InnerTop"]) {
-    const id = slot + (loaded ? "-LoadedCarrier" : "-PlateCarrier");
-    const zone = { key: id + ".0", file: "zones/carrier.png" };
-    additions.push({
-      id,
-      slot,
-      label: loaded ? "Loaded plate carrier" : "Plate carrier",
-      parts: [part],
-      mask: [],
-      layers: lining(slot),
-      zone,
-      dyes: palette.map((color, i) => ({
-        color,
-        key: zone.key + "." + ["primary", "secondary", "tertiary"][i],
-      })),
-    });
-  }
+  const name = loaded ? "LoadedCarrier" : "PlateCarrier";
+  const id = "Outerwear-" + name;
+  const zone = { key: id + ".0", file: "zones/carrier.png" };
+  const shell = {
+    id,
+    slot: "Outerwear",
+    label: loaded ? "Loaded plate carrier" : "Plate carrier",
+    parts: [part],
+    mask: [],
+    layers: [],
+    zone,
+    dyes: palette.map((color, i) => ({
+      color,
+      key: zone.key + "." + ["primary", "secondary", "tertiary"][i],
+    })),
+  };
+  additions.push(shell, linedArmor(name, shell));
 }
 // Keep the released atlas byte-identical. The additional stitched panels
 // use the spare strip at its bottom on the loadout variants only.
@@ -946,19 +947,20 @@ for (const [item, slot, label, finish] of loadouts) {
     Astrid: build("Astrid", false, item),
     Rimor: build("Rimor", false, item),
   };
-  additions.push({
+  const shell = {
     id,
     slot,
     label,
     parts: [part],
     mask: [],
-    layers: lining(slot),
+    layers: [],
     zone,
     dyes: finishes[finish].map((color, i) => ({
       color,
       key: zone.key + "." + ["primary", "secondary", "tertiary"][i],
     })),
-  });
+  };
+  additions.push(slot === "InnerTop" ? linedArmor(item, shell) : shell);
 }
 const rows = JSON.parse(fs.readFileSync(dir + "index.json"));
 for (const row of additions) {
@@ -969,5 +971,6 @@ for (const row of additions) {
 }
 if (write) fs.writeFileSync(dir + "index.json", JSON.stringify(rows));
 lib.solar["carrier.png"] = "pieces/carrier.png";
+lib.solar[liningFile] = "pieces/" + liningFile;
 emit("public/library/index.json", JSON.stringify(lib));
 console.log(write ? "Updated carriers." : "Carrier assets verified.");

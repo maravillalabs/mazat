@@ -77,7 +77,6 @@ svg {
 .modal-heading,
 .panel-head,
 #editor-actions,
-.search,
 .split {
   display: flex;
   align-items: center;
@@ -543,8 +542,7 @@ dialog::backdrop {
 .modal-heading {
   margin-bottom: 20px;
 }
-dialog p,
-#count {
+dialog p {
   color: #c0c2d4;
   margin: 14px 0 18px;
 }
@@ -660,8 +658,7 @@ dialog.style-chooser {
 #starters .picture {
   aspect-ratio: 0.79;
 }
-#back,
-#more {
+#back {
   margin-top: 20px;
 }
 #template-grid {
@@ -683,49 +680,6 @@ textarea {
   font-size: 13px;
   line-height: 1.7;
   margin-bottom: 18px;
-}
-.agent-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-#library {
-  width: min(1000px, 95vw);
-}
-.search input {
-  flex: 1;
-}
-#items {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-  gap: 12px;
-}
-#items a {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  color: inherit;
-  background: #192e38;
-  border-radius: 9px;
-  padding: 10px;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  text-decoration: none;
-}
-#items img {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: contain;
-  background: #daddf0;
-  border-radius: 6px;
-  margin-bottom: 8px;
-}
-#items small {
-  color: #edcd97;
-}
-#items a:hover {
-  background: #244352;
 }
 #notice {
   position: fixed;
@@ -1152,7 +1106,22 @@ h3 small,
   object-fit: contain;
 }
 .irises {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.irises .option {
+  position: relative;
+  min-height: 52px;
+}
+/* Each map has a mirrored pair. Center one iris at a legible size. */
+.irises img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 74px;
+  height: 74px;
+  object-fit: cover;
+  object-position: left center;
 }
 .looks {
   grid-template-columns: repeat(3, 1fr);
@@ -1570,9 +1539,6 @@ dialog[open]::backdrop {
   }
   dialog {
     padding: 18px;
-  }
-  .search {
-    display: grid;
   }
   #workspace {
     display: flex;

@@ -247,27 +247,6 @@
       </div>
       <div id="content"></div>
     </dialog>
-    <dialog id="library">
-      <div class="modal-heading">
-        <h2>Asset library</h2>
-        <button id="close" aria-label="Close library" class="icon">
-          <i data-lucide="x"></i>
-        </button>
-      </div>
-      <div class="search">
-        <select id="collection" aria-label="Collection">
-          <option value="items">Item archives</option>
-          <option value="stock">Raw resources</option></select
-        ><input
-          id="filter"
-          placeholder="Search names or categories"
-          aria-label="Search items"
-        />
-      </div>
-      <p id="count" role="status"></p>
-      <div id="items"></div>
-      <button id="more" class="outline" hidden>Show more</button>
-    </dialog>
     <input id="file" type="file" accept=".vrm,.json" hidden />
     <div id="notice" role="status" hidden></div>
     <script type="module" src="/src/editor.js"></script>

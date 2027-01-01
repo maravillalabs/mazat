@@ -264,7 +264,7 @@ export function rainCape(rig, { doc, scalp }) {
   return [pos, norm, uv, joints, weights, index];
 }
 
-function capeSurface(a, t, s, f) {
+export function capeSurface(a, t, s, f, printPlate = false) {
   const wing = ramp(s, 0.55, 0.84),
     neck = ramp(t, 0, 0.2);
   const flare = Math.pow(t, 0.68);
@@ -292,11 +292,15 @@ function capeSurface(a, t, s, f) {
 
   const { lift, roof } = mantleSpan(a, t);
   const gather = 74 * ramp(s, 0.56, 0.81) * (1 - ramp(lift, 0.35, 0.93));
+  // The selectable rain prints were packed before the cape was gathered
+  // and fitted closer to the chest. Their sample positions are part of
+  // existing saved outfits. Keep that draft for the print plates only.
+  const reach = printPlate ? x : x - (1 - lift) * s * (53 + 38 * fall) * flare - gather * t ** 1.6;
   return {
-    x: x - (1 - lift) * s * (53 + 38 * fall) * flare - gather * t ** 1.6 +
+    x: reach +
       (12 + 44 * lift - 34 * ramp(s, 0.89, 1)) * t * ramp(s, 0.38, 0.78),
     y: y + lift * (roof - y + 3 * flare * sin(10 * a + 2 * t)),
-    z:
+    z: printPlate ? rainPlateDepth(t, s, f, folds) :
       z +
       31 *
         ramp(f, 0.46, 0.78) *
@@ -306,16 +310,22 @@ function capeSurface(a, t, s, f) {
     flare,
   };
 }
+
+function rainPlateDepth(t, s, f, folds) {
+  return (85 + 93 * ramp(t, 0, 0.34) + 33 * t + 1.32 * folds) * f - 6 +
+    17 * ramp(f, 0.46, 0.78) * ramp(t, 0.12, 0.3) * (1 - ramp(t, 0.56, 0.94)) +
+    99 * f * ramp(s, 0.58, 0.9) * ramp(t, 0, 0.18);
+}
 // Evaluate the print in centimetre-proportional coordinates on the
 // T-pose cloth, before skinning. Indexing the print directly with grid
 // UVs stretches small islands into stripes around the lifted hem.
-export function rainPrint(camo, u, v) {
+export function rainPrint(camo, u, v, printPlate = false) {
   if (v >= 590) return camo(u * 1.34, v * 1.43);
   const a = ((u - 512) * PI) / 504,
     t = clamp((v - 60) / 520),
     s = abs(sin(a)),
     f = cos(a);
-  const { x, y, z } = capeSurface(a, t, s, f);
+  const { x, y, z } = capeSurface(a, t, s, f, printPlate);
   const d = Math.atan2(s, abs(f)),
     across = x + 114 * (d - s);
   return camo(

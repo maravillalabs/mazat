@@ -1,4 +1,5 @@
 import { unpack } from "../assets.js";
+import { assetId, guideFile } from "../../asset-ids.js";
 import { byId } from "./base/catalog.js";
 
 // Restore the indices and the vertical differences of the four paint
@@ -9,7 +10,8 @@ function restore(data, stride) {
 
 export function decodeGuide(id, bytes) {
   const g = unpack(bytes);
-  if (g.format !== 1 || g.id !== id || g.flow !== "silk") throw Error("Mismatched Anime hairstyle " + id);
+  if (g.format !== 1 || g.id !== assetId("hair", id) || g.flow !== "silk")
+    throw Error("Mismatched Anime hairstyle " + id);
   const { width, height, tone, depth, gradient, line } = g.paint;
   const count = g.pos.length / 3;
   if (
@@ -30,7 +32,9 @@ export function decodeGuide(id, bytes) {
       throw Error("Invalid Anime hair texture " + id);
     restore(channel, width);
   }
-  return g;
+  // Runtime fitting and motion presets use the short catalog selector.
+  // Keep the persistent identity separate from the selector.
+  return { ...g, assetId: g.id, id };
 }
 
 // Keep just the active 2K guide decoded. Coalesce slider requests without
@@ -39,7 +43,7 @@ let active;
 export function loadGuide(id, load) {
   byId(id);
   if (active?.id === id && active.load === load) return active.pending;
-  const pending = Promise.resolve(load("detailed/hair/" + id + ".bin"))
+  const pending = Promise.resolve(load(guideFile(id)))
     .then((bytes) => decodeGuide(id, bytes))
     .catch((error) => {
       if (active?.pending === pending) active = undefined;

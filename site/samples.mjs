@@ -22,7 +22,7 @@ export async function sample([name, primary, trim, style]) {
     extensions: {
       VRMC_vrm: {
         specVersion: "1.0",
-        meta: { name },
+        meta: { name, authors: ["Mazat"] },
         humanoid: { humanBones: bones },
       },
     },

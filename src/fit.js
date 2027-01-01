@@ -1,5 +1,6 @@
 // Studio's merged meshes use common, armature-space coordinates in metres.
 import { packAvatar } from "./avatar.js";
+import { foreheadDepth } from "./brow-surface.js";
 export function stream(model, index) {
   const a = model.doc.accessors[index],
     v = model.doc.bufferViews[a.bufferView];
@@ -59,7 +60,7 @@ function meshNode(model, kind) {
 
 // Reuse the outfit's complete rig, body mask and clothing weights. Move donor
 // geometry into its scalp frame and remap face joints by bone name.
-export function assemble(body, face, hair) {
+export function assemble(body, face) {
   const { doc } = body;
   const chunks = [body.binary];
   let length = body.binary.length;
@@ -98,7 +99,7 @@ export function assemble(body, face, hair) {
       if (semantic === "JOINTS_0")
         for (let i = 0; i < data.length; i++) {
           const j = boneMap[data[i]];
-          data[i] = kind === "Hair" || j < 0 ? head : j;
+          data[i] = j < 0 ? head : j;
         }
       const offset = Math.ceil(length / 4) * 4;
       chunks.push(new Uint8Array(offset - length), new Uint8Array(data.buffer));
@@ -115,7 +116,7 @@ export function assemble(body, face, hair) {
       return newIndex;
     }
     for (const [i, p] of mesh.primitives.entries()) {
-      p.material = old.primitives[kind === "Hair" ? 0 : i].material;
+      p.material = old.primitives[i].material;
       p.indices = copy(p.indices, "indices");
       for (const k in p.attributes) p.attributes[k] = copy(p.attributes[k], k);
       for (const t of p.targets || [])
@@ -124,7 +125,6 @@ export function assemble(body, face, hair) {
     doc.meshes[node.mesh] = mesh;
   }
   transplant(face, "Face");
-  transplant(hair, "Hair");
   return packAvatar(doc, chunks, length);
 }
 
@@ -258,16 +258,16 @@ export function refineFace(model) {
   }
 }
 
-// The shared face rigs trim the upper outer corners of each brow card to
-// suit the native brow. Complete the strip before applying a library shape.
-// Keep the same skinned vertices and expression targets on both sides.
-export function fitBrows(model, style) {
+// Older library snapshots trim the upper outer corners of each brow card.
+// Only those need their UVs widened. Current rigs already have a full
+// Mazat ribbon, with separate rails for the brow and its transparent margin.
+export function fitBrows(model) {
   const { doc } = model;
   const mesh = doc.meshes[meshNode(model, "Face").mesh];
   const q = mesh.primitives.find((p) =>
     /_FaceBrow_/.test(doc.materials[p.material].name),
   );
-  if (!q) return;
+  if (!q || q.extras?.mazatBrowRibbon) return;
   const uv = stream(model, q.attributes.TEXCOORD_0);
   const pos = stream(model, q.attributes.POSITION);
   const indices = stream(model, q.indices);
@@ -291,10 +291,8 @@ export function fitBrows(model, style) {
     if (!columns.has(u)) columns.set(u, []);
     columns.get(u).push(i);
   }
-  // Allow a transparent gutter for mipmaps. The widest shapes reach
-  // x=41 and y=232 in the 1024 by 256 atlas.
-  const wide = [148, 153, 156].includes(style);
-  const [outer, topY, bottomY] = wide ? [32, 48, 240] : [60, 66, 194];
+  // All Mazat masks share a transparent gutter for mipmaps.
+  const [outer, topY, bottomY] = [60, 66, 194];
   for (const column of columns.values()) {
     const v = (i) => uv[i * 2 + 1];
     column.sort((a, b) => v(a) - v(b));
@@ -316,6 +314,46 @@ export function fitBrows(model, style) {
       for (let k = 0; k < 3; k++) pos[i * 3 + k] += slope[k] * delta;
       uv[i * 2 + 1] = y / 256;
     }
+  }
+}
+
+// The height and angle controls move the ink along a curved forehead. Apply
+// only the missing clearance, leaving the visible arch and the skin unchanged.
+// Recheck the posed forehead as well: a raised brow can be clear at rest but
+// disappear when it moves back over the ridge during a frown.
+function seatBrows(model, mesh, pos, ids, eyeY, unit) {
+  const { doc } = model;
+  const brow = mesh.primitives.find(q => q.extras?.mazatBrowRibbon);
+  const skin = mesh.primitives.find(q => /_Face_\d+_SKIN/.test(doc.materials[q.material].name));
+  if (!brow || !skin || brow.attributes.POSITION !== skin.attributes.POSITION) return;
+  const triangles = stream(model, skin.indices);
+  const low = eyeY - 0.043 * unit, high = eyeY + 0.105 * unit;
+  const fit = (points, delta) => {
+    const surface = foreheadDepth(points, triangles, low, high);
+    let changed = false;
+    for (const i of ids) {
+      const j = i * 3, x = points[j], y = points[j + 1];
+      const z = surface(x, y);
+      if (z < 0) continue;
+      const u = Math.min(1, Math.abs(x) / (unit * 0.067));
+      const gap = unit * (0.0011 + 0.00045 * u * u);
+      const lift = z + gap - points[j + 2];
+      if (lift <= 0) continue;
+      (delta ?? pos)[j + 2] += lift;
+      changed = true;
+    }
+    return changed;
+  };
+  fit(pos);
+  for (const [k, name] of (mesh.extras?.targetNames ?? []).entries()) {
+    if (!/^Fcl_(BRW|ALL)_(Angry|Joy|Sorrow|Surprised|Fun)$/.test(name)) continue;
+    const index = brow.targets?.[k]?.POSITION;
+    // Only library rigs have dense offsets. A reopened VRM can have sparse
+    // expressions, which must keep their existing packed representation.
+    if (index == null || doc.accessors[index].sparse) continue;
+    const delta = stream(model, index);
+    if (fit(pos.map((v, i) => v + delta[i]), delta))
+      syncBounds(doc.accessors[index], delta);
   }
 }
 
@@ -438,6 +476,8 @@ export function shape(model, values) {
           positions[i + 2] += (z + 0.025) * v("hairVolume") * 0.095;
         }
       }
+      if (browIds.size && (values.browHeight || values.browAngle))
+        seatBrows(model, mesh, positions, browIds, eyeY, unit);
       syncBounds(doc.accessors[index], positions);
     }
   }

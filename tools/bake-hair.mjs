@@ -1,15 +1,18 @@
 // Bake the approved Hair Studio guides into the runtime library. Run
-// node tools/bake-hair.mjs . [style IDs...] from the editor root.
+// node tools/bake-hair.mjs . [--check|--hashes] [style IDs...] from the editor root.
 // A separate studio checkout is optional. The editor only loads the bakes.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { assetId, guideFile } from "../src/asset-ids.js";
 
-const [, , source = ".", ...requested] = process.argv;
-const check = requested[0] === "--check";
-if (check) requested.shift();
+const requested = process.argv.slice(2);
+const source = requested[0]?.startsWith("--") ? "." : (requested.shift() ?? ".");
+const mode = requested[0]?.startsWith("--") ? requested.shift() : "write";
+assert.ok(["write", "--check", "--hashes"].includes(mode), "Unknown bake mode " + mode);
 process.env.MAZAT_HAIR_STUDY = "05";
 const fromStudio = (path) => import(pathToFileURL(resolve(source, path)));
 const { prepare } = await fromStudio("tools/hair-lab/collection/build.mjs");
@@ -132,7 +135,7 @@ function bake({ base: id, key }) {
   assert.ok([pos, normal, uv].every((arr) => arr instanceof Float32Array && arr.every(Number.isFinite)));
   return pack({
     format: 1,
-    id,
+    id: assetId("hair", id),
     key,
     flow,
     pos,
@@ -166,8 +169,16 @@ for (const id of requested)
 for (const style of styles) {
   if (requested.length && !requested.includes(style.base)) continue;
   const bytes = bake(style);
-  const file = "public/library/detailed/hair/" + style.base + ".bin";
-  if (check) assert.ok(readFileSync(file).equals(bytes), "Changed hairstyle: " + style.base);
-  else writeFileSync(file, bytes);
+  const file = "public/library/" + guideFile(style.base);
+  if (mode === "--hashes") {
+    // Reproducibility check for environments with no library installed.
+    console.log(createHash("sha256").update(bytes).digest("hex") + "  " + file);
+    continue;
+  }
+  if (mode === "--check") assert.ok(readFileSync(file).equals(bytes), "Changed hairstyle: " + style.base);
+  else {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, bytes);
+  }
   console.log(style.key, style.base, bytes.length);
 }

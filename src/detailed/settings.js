@@ -13,9 +13,10 @@ export const designs = {
   ...features,
 };
 export const fullCuts = new Map(cuts.map((row) => [row.id, row]));
-// Resolve retired full-cut variants in Anime. Older builds still use the
-// original modular assets, so their IDs stay valid in the shared library.
+// Keep retired full-cut selectors readable on every native build.
 const previousCuts = new Map([
+  ["AllHair-high-medium", "AllHair-high-short"],
+  ["AllHair-3ca2030c14e052a4", "AllHair-229"],
   ["AllHair-9ea8c7a9062d1391", "AllHair-a5e131cedde06917"],
   ["AllHair-6663486c46780d87", "AllHair-9d94523aea539770"],
   ["AllHair-7bd28acb70063242", "AllHair-9d94523aea539770"],
@@ -44,6 +45,7 @@ export function detailedDefaults(body, preset = "Athletic") {
     preset,
     values: {},
     motion: female,
+    head: "base",
     eye: female ? "almond" : "sharp",
     brow: female ? "dawn" : "saber",
     iris: female ? "kiln" : "lagoon",
@@ -86,8 +88,7 @@ export function detailedSettings(body, input, hair) {
   return { ...r, sex, motion: sex === "F" && r.motion, values: { ...base, ...r.values } };
 }
 
-// Keep the modular selection in the editable project. The render only ever
-// uses a full style. Undo restores the original assembly on a legacy project.
+// A rig name and an AllHair selector both identify complete cuts.
 export function fullCut(p) {
   return canonicalCut(p.locks?.AllHair || p.style);
 }
@@ -101,7 +102,7 @@ export function detailedRender(p, body) {
     ...p,
     base,
     style: native ? cut : base,
-    locks: native ? {} : { AllHair: cut },
+    locks: { ...(native ? {} : { AllHair: cut }), ...(p.locks?.Base && { Base: p.locks.Base }) },
     rigPreset: "starter-" + body.toLowerCase(),
     detailed: detailedSettings(body, p.detailed),
   };

@@ -1,4 +1,6 @@
 import { finishCut } from "./tailoring.js";
+import { hangTrousers } from "../../atelier-bottom-fit.js";
+import { drapeWristwear } from "../../atelier-jewel-cuff.js";
 import { seatHarness } from "./pack.js";
 import { conform, skirts } from "./binding.js";
 import { plantar, gaiter } from "./last.js";
@@ -39,7 +41,7 @@ function baseline(r, kit, body) {
     for (let i = 0; i < c.ixw.length; i++) {
       const k = 4 * c.ixw[i];
       let spring = false;
-      if (F) for (let a = k; a < k + 4; a++) spring ||= j[a] >= 183 || (j[a] >= 29 && j[a] <= 32);
+      if (F) for (let a = k; a < k + 4; a++) spring ||= j[a] >= r.joints.count || r.joints.bust.has(j[a]);
       if (!spring)
         for (let a = 0; a < 4; a++) {
           j[k + a] = c.j[4 * i + a];
@@ -57,15 +59,15 @@ function springs(r, g, src, part) {
   for (let i = 0, k = 0; i < w.length; i += 4, k += 3) {
     if (factor < 1) {
       let center = -1;
-      for (let x = i; x < i + 4; x++) if (j[x] === 28) center = x;
+      for (let x = i; x < i + 4; x++) if (j[x] === r.joints.chest) center = x;
       if (center >= 0)
         for (let x = i; x < i + 4; x++)
-          if (j[x] >= 29 && j[x] <= 32) {
+          if (r.joints.bust.has(j[x])) {
             w[center] += w[x] * (1 - factor);
             w[x] *= factor;
           }
     }
-    if (!pants || !r.motion || p[k + 1] > 0.925 || p[k + 1] < 0.5 || Math.abs(p[k]) > 0.2) continue;
+    if (!pants || !r.joints.extra.size || p[k + 1] > 0.925 || p[k + 1] < 0.5 || Math.abs(p[k]) > 0.2) continue;
     const y = p[k + 1],
       z = p[k + 2],
       x = Math.abs(p[k]),
@@ -73,8 +75,9 @@ function springs(r, g, src, part) {
     const seat = smooth(0.718, 0.793, y) * smooth(0.915, 0.825, y) * smooth(-0.04, -0.115, z) * smooth(0, 0.042, x);
     const leg = smooth(0.53, 0.65, y) * smooth(0.789, 0.71, y) * smooth(0.008, 0.065, x);
     if (seat < 0.02 && leg < 0.02) continue;
-    const parent = seat > leg ? 1 : left ? 113 : 148;
-    const joint = (left ? 183 : 185) + (seat > leg ? 0 : 1);
+    const parent = seat > leg ? r.joints.hips : r.joints.thighs[left ? 0 : 1];
+    const joint = r.joints.extra.get("Mazat_" + (left ? "L_" : "R_") + (seat > leg ? "Seat" : "Thigh"));
+    if (joint == null) continue;
     let a = -1,
       b = -1;
     for (let t = i; t < i + 4; t++) {
@@ -209,12 +212,14 @@ export function adapt(r, kit, skin, clothes) {
     if (!g || part.mesh !== 1 || !src) continue;
     const p = g.POSITION,
       base = src.POSITION;
-    tailorPoncho(r.sex, part, g);
-    if (part.row.id === "Outerwear-Rain" || part.row.id === "Outerwear-Ghillie")
+    hangTrousers(r.sex, part.row.id, g, kit, skin);
+    tailorPoncho(r.sex, part, g, r.joints);
+    if (["Outerwear-Rain", "Outerwear-Ghillie", "Outerwear-Dusk", "Outerwear-Neko"].includes(part.row.id))
       seatMantle(g, kit.hoodJoints, part.row.id === "Outerwear-Ghillie");
     part.geom ??= geometric(base, src.t);
     liftNormals(src.NORMAL, g.NORMAL, part.geom, geometric(p, src.t));
     finishCut(r.sex, part.row.id, g);
     finishPoncho(r.sex, part, g);
   }
+  drapeWristwear(kit.parts, clothes, skin);
 }

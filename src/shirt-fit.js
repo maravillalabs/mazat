@@ -2,7 +2,7 @@ import { stream, syncBounds } from "./fit.js";
 import atlas from "./shirt-coverage.json" with { type: "json" };
 
 export const schoolBlazer = id => /^Tops-(12[3-6]|13[1-4])$/.test(id);
-export const exposedArms = id => id === "Tops-147" || id === "Tops-155";
+export const exposedArms = id => id === "Tops-147";
 
 // Only use a stock cutout where the exposed body touched this cut during
 // the motion sweep. Share a contact map across finishes of the same mesh.
@@ -150,7 +150,7 @@ function surfaces(model) {
     inside: panels.filter(
       (p) =>
         (bySlot(p) === "InnerTop" &&
-          !/^InnerTop-(PlateCarrier|LoadedCarrier|SoftArmor|Service)\./.test(
+          !/^InnerTop-(?:(?:Lined)?(?:PlateCarrier|LoadedCarrier|SoftArmor)|Service)\./.test(
             doc.materials[p.material].extras.mazatFabric.key,
           )) ||
         /_Body_\d+_SKIN/.test(doc.materials[p.material].name),
@@ -228,6 +228,10 @@ export function nestWaist(
   // hit the opposite panel, even on the exposed side of the fly.
   const openCoat = tops.some(p =>
     model.doc.materials[p.material].extras.mazatFabric.key.startsWith("Tops-Initial_061."));
+  // The riding vents on this cut open just below the waist. Retain the
+  // trouser surface that becomes visible when the panels swing apart.
+  const vented = tops.some(p =>
+    model.doc.materials[p.material].extras.mazatFabric.key.startsWith("Tops-Trench."));
   const custom = layers.some(
     ({ primitive: p }) =>
       textures?.[p.material] ||
@@ -265,7 +269,7 @@ export function nestWaist(
     bottom[k] -= tuck[k] * 0.65;
   }
   const cover = (x, y, z) => {
-    if (y < 0.69 * scale || y > 0.976 * scale || Math.abs(x) > 0.214 * scale)
+    if (y < (vented ? 0.865 : 0.69) * scale || y > 0.976 * scale || Math.abs(x) > 0.214 * scale)
       return false;
     const k = sample(x / scale, y / scale, z / scale);
     return (
@@ -326,6 +330,10 @@ export function nestWaist(
     const pos = stream(model, a);
     const blend = new Float32Array(pos.length / 3);
     model.waistFit.set(a, blend);
+    // The close-cut cycling panel has only 5 mm to spare above the thigh
+    // when the underlying body remains in the exported mesh.
+    const cycling = preserveFullBody &&
+      model.doc.materials[p.material].extras?.mazatFabric?.key === "Bottoms-Pedal.0";
     for (let i = 0; i < pos.length; i += 3) {
       const x = pos[i] / scale,
         y = pos[i + 1] / scale,
@@ -350,6 +358,7 @@ export function nestWaist(
         const front = clamp((z - 0.048) / 0.03);
         inset = skin ? 0 : inset * front;
       }
+      if (cycling) inset = Math.min(inset, 0.005);
       const amount =
         inset *
         clamp((y - 0.675) / 0.085) *

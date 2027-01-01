@@ -9,10 +9,11 @@ import {
 } from "three";
 import { convertIndexedToRgb, decode } from "fast-png";
 import { load } from "./shirt-model.mjs";
+import { breathing, relaxLeg } from "../src/idle.js";
 
 // Use production motion samples, including both legs leading, plus held poses.
 const motions = [
-  ["kawaii-idle-01", "Crossed idle", 4],
+  [breathing, "Crossed idle", 4],
   ["studio-243", "Standing", 2],
   ["studio-215", "Walk", 6],
   ["studio-208", "Run", 8],
@@ -24,7 +25,7 @@ const motions = [
 ];
 
 const armMotions = [
-  ["kawaii-idle-01", "Breathing", 3],
+  [breathing, "Breathing", 3],
   ["studio-243", "Standing", 2],
   ["studio-229", "Punch", 3],
   ["studio-256", "Stretch", 4],
@@ -32,8 +33,21 @@ const armMotions = [
   ["studio-208", "Run", 3],
 ];
 
-export function poses(arms = false) {
-  return sampleMotions(arms ? armMotions : motions);
+// Compare the editor's idle and the original crossed-leg motion at the
+// same points. The upper body is identical, so sleeve tests need only one.
+export function withRelaxedIdle(frames) {
+  return frames.flatMap(frame => {
+    if (frame.id !== breathing) return [frame];
+    const rotations = {};
+    for (const [bone, q] of Object.entries(frame.rotations))
+      rotations[bone] = relaxLeg(bone, q.clone());
+    return [frame, { ...frame, label: "Relaxed idle", rotations }];
+  });
+}
+
+export async function poses(arms = false, build) {
+  const frames = await sampleMotions(arms ? armMotions : motions);
+  return !arms && build === "AnimeDetailed" ? withRelaxedIdle(frames) : frames;
 }
 
 export async function sampleMotions(entries) {

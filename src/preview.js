@@ -7,14 +7,16 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { MazatPlugin, disposeAvatar } from "./integration/vrm/avatar.mjs";
+import { stageTextures, trimFaceBuffers } from "./preview-resources.js";
 
-export function preview(canvas) {
+export function preview(canvas, onRecovery) {
   const renderer = new T.WebGLRenderer({
     canvas,
     alpha: true,
     antialias: true,
   });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const gl = renderer.getContext();
+  const size = new T.Vector2();
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(27, 1, 0.015, 60);
   const controls = new OrbitControls(camera, canvas);
@@ -55,6 +57,7 @@ export function preview(canvas) {
   // lighting and material uniforms under the user's Shading controls.
   const shadows = { day: 0x243451, golden: 0x49253f, night: 0x071244 };
   let settings, environment, model, reshape, refit, pass;
+  let uploads = [], nextUpload = -Infinity, reduced = false, current;
   function relight() {
     model?.userData?.setPS2Light?.(settings);
     const source = settings ?? pass?.settings.light;
@@ -81,10 +84,14 @@ export function preview(canvas) {
     revision = 0;
   const clock = new T.Clock();
   function resize() {
-    if (!canvas.clientWidth || !canvas.clientHeight) return;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    camera.aspect = canvas.clientWidth / canvas.clientHeight;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h || gl.isContextLost()) return;
+    // Assigning canvas.width, even to the same value, resets the buffer.
+    const ratio = Math.min(devicePixelRatio, 2);
+    renderer.getSize(size);
+    if (w !== size.x || h !== size.y || ratio !== renderer.getPixelRatio())
+      renderer.setDrawingBufferSize(w, h, ratio);
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(canvas);
@@ -151,19 +158,62 @@ export function preview(canvas) {
         b.setAttribute("aria-pressed", b.dataset.camera === type),
       );
   }
+  function render(view) {
+    if (pass) pass.render(view);
+    else renderer.render(scene, view);
+  }
   function draw() {
+    if (gl.isContextLost()) return;
+    // Stop spending upload time on clothes the user has already replaced.
+    if (uploads.length && current() && performance.now() >= nextUpload) {
+      uploads.shift()();
+      nextUpload = performance.now() + 150;
+    }
     const dt = Math.min(clock.getDelta(), 0.25);
     if (move) move();
     controls.update();
     motion.frame(dt);
-    if (pass) pass.render(camera);
-    else renderer.render(scene, camera);
+    render(camera);
   }
+  function releasePass() {
+    // Restore pending images without drawing so disposal can close them
+    // even if the user changes clothes again before the last map arrives.
+    for (const restore of uploads) restore();
+    uploads = [];
+    pass?.dispose();
+    pass = undefined;
+  }
+  // Three resets its renderer on restore. Detach the old render targets and
+  // GPU disposal listeners while their context is still lost, retaining the
+  // decoded images, rig, camera and edits for the next frame.
+  canvas.addEventListener("webglcontextlost", () => {
+    // A tab put to sleep should come back at full quality. If the device
+    // dropped out during an upload, avoid retrying the same peak allocation.
+    if (model && !document.hidden && (uploads.length || performance.now() - nextUpload < 1000))
+      reduced = true;
+    releasePass();
+    light.shadow.dispose();
+    light.shadow.map = null;
+    disposeAvatar(scene, { keepImages: true });
+  });
+  function startPass() {
+    if (!gl.isContextLost()) {
+      if (refit || reduced) uploads = stageTextures(model.scene, reduced);
+      pass = studioPass(renderer, scene, model, light);
+      nextUpload = performance.now() + 350;
+    }
+    relight();
+  }
+  canvas.addEventListener("webglcontextrestored", () => {
+    if (!model) return;
+    resize();
+    startPass();
+    if (reduced) onRecovery?.();
+  });
   function dispose() {
     if (model) {
-      pass?.dispose();
-      pass = undefined;
-      reshape = refit = undefined;
+      releasePass();
+      reshape = refit = current = undefined;
       motion.setModel(null);
       scene.remove(model.scene);
       disposeAvatar(model.scene);
@@ -210,8 +260,16 @@ export function preview(canvas) {
       if (!gltf.userData.vrm)
         throw Error("The selected file has no VRM avatar.");
       dispose();
+      current = isCurrent;
       model = gltf.userData.vrm;
-      if (gltf.parser.json.asset.extras?.mazatBuild === "AnimeDetailed") refit = liveDetailed(gltf);
+      if (gltf.parser.json.asset.extras?.mazatBuild === "AnimeDetailed") {
+        const { json, associations } = gltf.parser;
+        const face = json.nodes.find(n => n.name === "Face")?.mesh;
+        if (face != null) model.scene.traverse(o => {
+          if (o.isSkinnedMesh && associations.get(o)?.meshes === face) trimFaceBuffers(o.geometry);
+        });
+        refit = liveDetailed(gltf);
+      }
       if (source) reshape = liveSculpt(gltf, editable, source);
       chibi = gltf.parser.json.asset.extras?.mazatBuild === "Chibi";
       applyMazatStyle(model, gltf.parser.json);
@@ -224,8 +282,7 @@ export function preview(canvas) {
       model.scene.traverse((mesh) => {
         if (mesh.isMesh) mesh.castShadow = true;
       });
-      pass = studioPass(renderer, scene, model, light);
-      relight();
+      startPass();
       const bounds = new T.Box3().setFromObject(model.scene, true);
       ground.position.y = Math.max(-0.075, Math.min(0, bounds.min.y)) - 0.001;
       const oldHeight = height;
@@ -236,21 +293,31 @@ export function preview(canvas) {
       renderer.setAnimationLoop(draw);
     },
     portrait(square = false) {
-      const cam = new T.PerspectiveCamera(26, square ? 1 : 0.9, 0.01, 50);
+      const { width, height: h } = canvas;
+      if (gl.isContextLost() || !width || !h) return null;
+      // Crop the existing framebuffer. Resizing it for each thumbnail also
+      // reallocates all multisample, depth and garment outline attachments.
+      const aspect = square ? 1 : 0.9;
+      const cropH = Math.min(h, width / aspect), cropW = cropH * aspect;
+      const cam = new T.PerspectiveCamera(26, width / h, 0.01, 50);
+      cam.zoom = cropH / h;
+      cam.updateProjectionMatrix();
       const focus = chibi ? 1.03 + earRoom() * 0.5 : height - 0.23;
       cam.position.set(0.17, focus + 0.02, 1.25 + earRoom() * 2.4);
       cam.lookAt(0, focus, 0);
-      const ratio = renderer.getPixelRatio();
-      renderer.setPixelRatio(1);
-      const size = 360;
-      renderer.setSize(square ? size : Math.round(size * 0.9), size, false);
-      if (pass) pass.render(cam);
-      else renderer.render(scene, cam);
-      const url = canvas.toDataURL(square ? "image/png" : "image/webp", 0.9);
-      renderer.setPixelRatio(ratio);
-      resize();
-      draw();
-      return url;
+      const thumb = document.createElement("canvas");
+      thumb.width = Math.round(360 * aspect);
+      thumb.height = 360;
+      const ctx = thumb.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      try {
+        render(cam);
+        ctx.drawImage(canvas, (width - cropW) / 2, (h - cropH) / 2, cropW, cropH,
+          0, 0, thumb.width, thumb.height);
+        return thumb.toDataURL(square ? "image/png" : "image/webp", 0.9);
+      } finally {
+        render(camera);
+      }
     },
     cameraView,
     ...motion,
@@ -267,6 +334,7 @@ export function preview(canvas) {
     },
     close() {
       move = null;
+      reduced = false;
       revision++;
       renderer.setAnimationLoop(null);
       dispose();

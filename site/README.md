@@ -6,12 +6,12 @@ Run all commands from the project root with Node 24. Run `npm ci`, then `npm run
 
 Run `npm test`, `npm run build` and `npm run preview`. For production use the Cloudflare procedure below. Push to main to publish the complete desktop ZIP to GitHub Releases and the small legacy redirects to GitHub Pages. To finish the ZIP locally after building, run `python tools/package_studio.py` with Python 3.10 or newer. The output is `site/generated/Mazat.zip`.
 
-The source of truth is `public/library`. Run `npm run library:check` to verify catalog references and byte hashes. Review intentional changes before running `node tools/library-lock.mjs --update`. Keep personal projects, recent characters and exports out of the library. Local builds include every file. On Cloudflare, `MAZAT_PAGES_SHA` pins the separate raw resource downloads under `stock/data/` to raw GitHub URLs. The editor loads all templates, models, clothes, hair, textures and motions from the same origin.
+The source of truth is `public/library`. Run `npm run library:check` to verify catalog references and byte hashes. Review intentional changes before running `node tools/library-lock.mjs --update`. Keep personal projects, recent characters and exports out of the library. Cloudflare and the desktop ZIP include the same fitted library. The editor loads all templates, models, clothes, hair, textures and motions from the same origin.
 
 ## Shipping an update
 
 1. Keep published IDs, dye keys and shader names stable. Use new IDs for new cuts or hairstyles. To remove an item, add a fallback in `normalizeHair` or `normalizeOutfit`. Preserve unrelated edits. Give renamed presets an alias in `shadingFor`. Add a saved project test for each migration.
-2. For a full Anime cut follow [Hair Studio](../tools/hair-lab/collection/README.md). Ship one approved bake per cut and its motion profile. Check `node tools/bake-hair.mjs . --check` and `npm run qa:hair`. Keep the ribbon data on legacy hair. Check both rig fits and materials for clothes, including [mixed accessories](../docs/accessories.md) and custom artwork. Include preview images and catalog entries. Define shading defaults in `src/shading.js` and check exported MToon settings. Test any custom viewer effects in the target engine.
+2. For a hairstyle follow [Hair Studio](../tools/hair-lab/collection/README.md). Ship one approved bake per cut and its motion profile. Check `node tools/bake-hair.mjs --check`, `npm run qa:hair` and `npm run qa:hair -- --compact --full`. Review the fit on Anime, Chibi and PS2. Check both rig fits and materials for clothes, including [mixed accessories](../docs/accessories.md) and custom artwork. Include preview images and catalog entries. Define shading defaults in `src/shading.js` and check exported MToon settings. Test any custom viewer effects in the target engine.
 3. Run `npm run compatibility:record` for new IDs. It only adds entries. Keep old IDs in `tools/compatibility.json` and the original saves in `tools/projects-v1.json`. Review changes and update the library lock for intentional asset changes.
 4. Run `npm version patch --no-git-tag-version` for fixes or use `minor` for new features. The editor and site read the package version. The saved project format has its own version. Keep existing files readable when changing that format.
 5. Run `npm ci`, `npm test`, `npm run build` and the browser checks below. Review affected items on both bodies in motion and compare exported models. For agent-facing changes run the [creation checks](../docs/agent-qa.md) on the desktop ZIP too. The automated geometry tests cannot judge clipping or visual quality.
@@ -29,7 +29,7 @@ npm test
 npm run deploy
 ```
 
-The deploy script runs the full build with the Git commit selected for source downloads. Only `site/dist` is sent to Cloudflare. The desktop ZIP and master reel stay on GitHub Releases. The build checks file count and individual file sizes. Do not put personal projects, keys or tokens in the site or the repository.
+The deploy script runs the full build and verifies the checkout still matches the published commit before uploading `site/dist` to Cloudflare. The desktop ZIP and master reel stay on GitHub Releases. The build checks file count and individual file sizes. Do not put personal projects, keys or tokens in the site or the repository.
 
 ## Social assets and browser checks
 

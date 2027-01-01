@@ -20,7 +20,7 @@ export function refitter(model, recipe, art, garments, lib, load, { hat, hood })
     };
     if (p.detailed.motion !== recipe.detailed.motion || p.detailed.hairMotion !== recipe.detailed.hairMotion) return;
     const work = structuredClone(source);
-    fitBody(work, p.detailed, art, garments, p.wear);
+    fitBody(work, p.detailed, art, garments, p.wear, p.preserveFullBody);
     await install(work, p, lib, load, { hat, hood });
     if (p.headpiece && p.headpiece !== "none") fitHeadpiece(work, p);
     finishSkin(work, false);

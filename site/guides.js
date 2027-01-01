@@ -45,10 +45,10 @@ export const guides = {
     <p>In <b>Anime</b>, choose <b>Face → Features</b> to mix eye shapes, irises, brows and mouths. Select <b>Base</b> under Eye shape for the original eyes. Choose an iris before tinting it, since changing the design restores its palette. Use <b>Match hair</b> to keep brows in sync. Start with a look in <b>Face → Makeup</b>, then adjust the lashes, eyeshadow, cheeks or lips.</p>
     <figure data-example="look"></figure>
     <h3>Change the hair</h3>
-    <p>In Anime, open <b>Hair → Styles</b> and choose one of 60 complete cuts or <b>Bald</b>. Pick a <b>Hair color</b>, then try the same shade on two cuts. Turn the head to check the fringe and ears.</p>
+    <p>Open <b>Hair → Styles</b> and choose one of 60 complete cuts or <b>Bald</b>. Pick a <b>Hair color</b>, then try the same shade on two cuts. Turn the head to check the fringe and ears.</p>
     <figure data-example="hair"></figure>
-    <p>Move <b>Color strength</b> from Natural toward Classic for more saturation. Try <b>Dyed tips</b> and adjust <b>Color reach</b>. Leave <b>Hair motion</b> on Auto to match the cut or choose a fixed strength. Try a turn and stop in <b>Motion</b>.</p>
-    <p>Chibi, PS2 and saved Anime Classic projects also support modular hair. To keep a Classic character intact, save a separate copy before changing the body style.</p>
+    <p>In Anime, move <b>Color strength</b> from Natural toward Classic for more saturation. Try <b>Dyed tips</b> and adjust <b>Color reach</b>. On all three templates, leave <b>Hair motion</b> on Auto to match the cut or choose a fixed strength. Try a turn and stop in <b>Motion</b>.</p>
+    <p>Older projects that mixed separate hair pieces open with the closest available complete cut. Review the replacement, then save a separate copy.</p>
 
     <h3>Choose a body type</h3>
     <p>In <b>Body → Style</b>, pick <b>Anime</b> for full-size proportions, <b>Chibi</b> for a compact silhouette or <b>PS2</b> for a retro look. For Anime and PS2, choose a <b>Physique</b> before adjusting the sliders. Changing the preset resets those adjustments.</p>

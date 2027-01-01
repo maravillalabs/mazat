@@ -42,7 +42,7 @@ export function classicInk(hex) {
   return { main, ink, sheen, edge };
 }
 
-// Use the same endpoints on the visible roots and on modular hair pieces.
+// Match the color endpoints of the visible roots and the fitted locks.
 export function dyeFor(percent) {
   const t = amount(percent) / 100;
   if (!t) return pigment;

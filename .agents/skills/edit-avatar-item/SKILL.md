@@ -13,7 +13,7 @@ For Anime (`AnimeDetailed`), edit [the source controls](../../../docs/anime-deta
 
 - **Color** — Inspect the exact equipped ID with `node tools/create.mjs --pieces ID --details`. Use the matching `dyes[].key` in `tints` for one zone or `materials[].key` for the whole surface. A `.layer` key controls a painted layer. Use `#RRGGBB`. Compare the saved JSON to confirm the change stayed on that item.
 - **Opposite item** — Read `sides` and `pairs` before applying a color. A second sleeve has its own fitted ID and dye keys. A second earring uses `earringsPairColors`. A second hair clip uses `headpiecePairColors` and `headpiecePairFit`. Check the [side controls](../../../docs/accessories.md). To keep an item and change its placement, edit only the relevant fit.
-- **Fabric artwork** — Put a UV-matched base64 PNG without its data URL prefix in `textures` under the selected key. Preserve `textureLayouts`. Saved artwork on the original Bow blouse (`Tops-128`) or Tie sweater (`Tops-135`) can depend on earlier panel numbering. For an old project check the editor’s panel name and existing texture before replacing it. Adding the current marker to an old map can move it to another panel.
+- **Fabric artwork** — Put the UV-matched base64 PNG without its data URL prefix in `textures` under the selected key. Preserve `textureLayouts`. If `wardrobeChanges` reports a retired garment, inspect the new cut and repaint against its UV map. Keep the previous project and VRM intact.
 
 ## Direct VRM edits
 

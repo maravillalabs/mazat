@@ -353,10 +353,14 @@ for (const [cut, label, src, palette] of tops) {
     !process.argv.includes(cut)
   )
     continue;
-  const maskFrom = cut === "Raglan" ? "150" : cut === "Diamond" ? "Field" : src;
+  // The raglan shares a coverage map with the moto jacket. Keep its own
+  // reference so rebuilding the shirt doesn't require a jacket entry.
+  const maskFrom = cut === "Diamond" ? "Field" : src;
   const mask = ["Baby", "Cutoff", "Bardot", "Mesh"].includes(cut)
     ? []
-    : rows.find((r) => r.id === "Tops-" + maskFrom).mask;
+    : cut === "Raglan"
+      ? ["0240794b68e1c7fb.png"]
+      : rows.find((r) => r.id === "Tops-" + maskFrom).mask;
   const row = {
     id,
     slot: "Tops",

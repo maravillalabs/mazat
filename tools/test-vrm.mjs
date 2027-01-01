@@ -8,6 +8,7 @@ import { MazatPlugin, disposeAvatar } from "../src/integration/vrm/avatar.mjs";
 import { bindMaterials } from "../src/integration/vrm/material.mjs";
 import { constraints } from "../src/integration/vrm/pose.mjs";
 import { springRig } from "../src/integration/vrm/springs.mjs";
+import { stageTextures, trimFaceBuffers } from "../src/preview-resources.js";
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + " differs from " + b);
 
@@ -155,6 +156,79 @@ test("texture completion order cannot change the draw order of overlapping parts
   assert.ok(materials[0].id < materials[1].id);
   assert.equal(scene.children[0].material, scene.children[2].material);
   disposeAvatar(scene);
+});
+
+test("facial materials upload only their own vertices and preserve all indexed expression data", () => {
+  const g = new T.BufferGeometry();
+  const base = new T.BufferAttribute(Float32Array.from({ length: 24 }, (_, i) => i), 3);
+  const weights = new T.BufferAttribute(Uint8Array.from({ length: 32 }, (_, i) => i), 4, true);
+  g.setAttribute("position", base);
+  g.setAttribute("skinWeight", weights);
+  g.setIndex([3, 5, 4, 4, 6, 5]);
+  const original = g.index;
+  g.morphAttributes.position = [base, base.clone()];
+  g.morphAttributes.normal = [base.clone(), base.clone()];
+  trimFaceBuffers(g);
+  assert.deepEqual([...g.index.array], [0, 2, 1, 1, 3, 2]);
+  assert.deepEqual([...original.array], [3, 5, 4, 4, 6, 5]);
+  for (const a of [g.attributes.position, ...Object.values(g.morphAttributes).flat()]) {
+    assert.equal(a.count, 4);
+    for (let i = 0; i < original.count; i++)
+      assert.equal(a.getX(g.index.getX(i)), base.getX(original.getX(i)));
+  }
+  assert.equal(g.attributes.position.array.buffer, base.array.buffer);
+  assert.equal(g.attributes.skinWeight.getW(0), weights.getW(3));
+  assert.equal(base.count, 8);
+});
+
+test("texture staging restores full-size originals, including shared maps on a rapid outfit swap", t => {
+  const previous = globalThis.document;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) };
+  let closed = 0;
+  const scene = new T.Scene();
+  const originals = Array.from({ length: 4 }, () => ({
+    width: 2048, height: 1024, close() { closed++; },
+  }));
+  for (const image of originals) {
+    const map = new T.Texture(image);
+    scene.add(new T.Mesh(undefined, new T.MeshBasicMaterial({ map, alphaMap: map.clone() })));
+  }
+  const pending = stageTextures(scene, false);
+  assert.equal(pending.length, originals.length);
+  assert.equal(scene.children[0].material.map.image.width, 1024);
+  pending.shift()();
+  assert.equal(scene.children[0].material.map.image, originals[0]);
+  assert.equal(scene.children[1].material.map.image.height, 512);
+  for (const restore of pending) restore();
+  for (const [i, child] of scene.children.entries()) {
+    assert.equal(child.material.map.image, originals[i]);
+    assert.equal(child.material.alphaMap.image, originals[i]);
+  }
+  assert.equal(closed, 0);
+  assert.equal(stageTextures(scene, true).length, 0);
+  assert.equal(closed, 4);
+  disposeAvatar(scene);
+  assert.equal(closed, 4);
+});
+
+test("a context reset releases GPU objects but keeps shared image data until the avatar is closed", () => {
+  const scene = new T.Scene();
+  let closed = 0, released = 0;
+  const map = new T.Texture({ close() { closed++; } });
+  map.addEventListener("dispose", () => released++);
+  const cloth = new T.MeshBasicMaterial({ map });
+  const lining = new T.MeshBasicMaterial({ map: map.clone() });
+  scene.add(new T.Mesh(undefined, [cloth, lining]), new T.Mesh(undefined, cloth));
+  disposeAvatar(scene, { keepImages: true });
+  assert.equal(released, 1);
+  assert.equal(closed, 0);
+  disposeAvatar(scene);
+  assert.equal(released, 2);
+  assert.equal(closed, 1);
 });
 
 test("expressions blend, block and reset without accumulating morphs or dyes", async () => {

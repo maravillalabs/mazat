@@ -5,10 +5,26 @@ import { stream, syncBounds } from "./fit.js";
 
 // Preserve snug layers that can reveal skin after independent reduction.
 function matIsFitted(material) {
-  return /^(Tops-028|InnerTop-003|Bottoms-14[023])\./.test(
+  return /^(Tops-Iris|InnerTop-Rib|Bottoms-Breeches)\./.test(
     material.extras?.mazatFabric?.key ?? "",
   );
 }
+
+// The two faces of a thin lock can be closer than the simplification
+// tolerance. Preserve their distinct normals as well as the painted UVs
+// so the underside doesn't break through the fringe or crown.
+function lockAttributes(uv, normals) {
+  const result = new Float32Array((uv.length / 2) * 5);
+  for (let i = 0, j = 0, k = 0; i < uv.length; i += 2, j += 3, k += 5) {
+    result[k] = uv[i];
+    result[k + 1] = uv[i + 1];
+    result[k + 2] = normals[j];
+    result[k + 3] = normals[j + 1];
+    result[k + 4] = normals[j + 2];
+  }
+  return result;
+}
+
 // Every primitive sharing a vertex stream needs the same compact remap,
 // including all facial shape keys on the reduced PS2 mesh.
 async function reduce(model, retro) {
@@ -33,6 +49,9 @@ async function reduce(model, retro) {
           a = doc.accessors[p.indices];
         const hair = n.name === "Hair",
           cloth = doc.materials[p.material].name.includes("_CLOTH");
+        // Each complete cut has its own painted atlas. Size the reduction by
+        // silhouette complexity rather than by the tessellation of each curl.
+        const guide = p.extras?.mazatDesign?.role === "hair";
         let used = idx;
         const face = n.name === "Face";
         const fitted = matIsFitted(doc.materials[p.material]);
@@ -41,7 +60,9 @@ async function reduce(model, retro) {
           simplify.supported &&
           !(retro && (fitted || p.extras?.mazatLock))
         ) {
-          const ratio = retro
+          const ratio = guide
+            ? Math.min(0.42, (retro ? 0.165 : 0.23) * Math.sqrt(30000 * 3 / idx.length))
+            : retro
             ? face
               ? 0.31
               : hair
@@ -58,12 +79,12 @@ async function reduce(model, retro) {
             new Uint32Array(idx),
             pos,
             3,
-            uv,
-            2,
-            retro ? [0.009, 0.009] : [0.08, 0.08],
+            guide ? lockAttributes(uv, stream(model, p.attributes.NORMAL)) : uv,
+            guide ? 5 : 2,
+            guide ? [0.04, 0.04, 0.11, 0.11, 0.11] : retro ? [0.009, 0.009] : [0.08, 0.08],
             null,
             3 * Math.floor((idx.length * ratio) / 3),
-            retro
+            guide ? (retro ? 0.0025 : 0.0019) : retro
               ? face
                 ? 0.001
                 : hair
@@ -78,7 +99,7 @@ async function reduce(model, retro) {
                 : cloth
                   ? 0.0018
                   : 0.0024,
-            retro
+            guide ? ["ErrorAbsolute", "PreserveFolds"] : retro
               ? ["LockBorder", "ErrorAbsolute"]
               : ["LockBorder", "ErrorAbsolute", "PreserveFolds"],
           );

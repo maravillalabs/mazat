@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 — Wardrobe and character improvements
+
+- Rebuilt the clothing and accessory library with improved geometry, textures and fit.
+- Added six new Anime head shapes.
+- Improved facial and body skin textures.
+- Redesigned eyebrows and six iris styles.
+- Improved hair and clothing interactions.
+- Added consistent asset IDs and improved export metadata.
+
+Older projects may have retired clothing replaced with current equivalents. Review your outfit before saving.
+
 ## 1.4.1 — Skirt fit and relaxed idle
 
 - Fixed skirts and dresses bunching between the thighs during idle and walking. Re-export saved projects to apply the fix to existing characters.

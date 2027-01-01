@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Ray, Vector3 } from "three";
 import { readAvatar } from "../src/avatar.js";
+import { fabricKey } from "../src/asset-ids.js";
 import { detailedStarter, sculptStarter } from "../src/catalog.js";
 import { compose } from "../src/compose.js";
 import { stream } from "../src/fit.js";
@@ -14,7 +15,7 @@ const lib = JSON.parse(new TextDecoder().decode(await load("index.json")));
 function fabric(model, id) {
   const { doc } = model;
   const part = doc.meshes.flatMap((mesh) => mesh.primitives).find((q) =>
-    doc.materials[q.material].extras?.mazatFabric?.key === id + ".0");
+    doc.materials[q.material].extras?.mazatFabric?.key === fabricKey(id + ".0", true));
   assert.ok(part, id);
   return {
     p: stream(model, part.attributes.POSITION),
@@ -38,8 +39,8 @@ function front({ p, t }, x, y, side = 1) {
 
 test("the wrist wrap gathers the loose Solar sleeve on its own side and clears both faces", async () => {
   const p = detailedStarter("Yvette-Proto");
-  p.wear.Tops = "Tops-115126bfcfd4b272";
-  p.wear.Bottoms = "Bottoms-97b6fb69a0bf238f";
+  p.wear.Tops = "Tops-Apex";
+  p.wear.Bottoms = "Bottoms-Circuit";
   p.tints = {};
   const plain = fabric(readAvatar(await compose(p, lib, load)), p.wear.Tops);
   p.wear.AccessoryArm = "AccessoryArm-Tempo";
@@ -64,9 +65,9 @@ test("both thigh straps clear the jeans even when hidden body faces are culled",
   for (const base of ["Rimor", "Astrid"]) {
     const p = detailedStarter(base);
     p.detailed.preset = base === "Rimor" ? "Muscular" : "Hourglass";
-    p.wear.Tops = "Tops-001";
-    if (base === "Astrid") p.wear.InnerTop = "InnerTop-Initial_010";
-    p.wear.Bottoms = "Bottoms-118";
+    p.wear.Tops = "Tops-Crew";
+    if (base === "Astrid") p.wear.InnerTop = "InnerTop-Unitard";
+    p.wear.Bottoms = "Bottoms-Denim";
     p.wear.AccessoryLeg = "AccessoryLeg-Relay";
     p.sides = { AccessoryLeg: base === "Rimor" ? "left" : "right" };
     p.pairs = { AccessoryLeg: "AccessoryLeg-Drop" };

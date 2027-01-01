@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { catalog, file, pieces } from "./catalog.mjs";
+import { catalog, file, pieces, thumbnail } from "./catalog.mjs";
 import { check, ids, problem, vocabulary } from "./schema.mjs";
 
 test("All wearable assets have valid tags, alias mappings and review thumbnails", () => {
@@ -11,11 +11,12 @@ test("All wearable assets have valid tags, alias mappings and review thumbnails"
   assert.equal(new Set(vocabulary).size, 30);
   const seen = new Set(items.flatMap(ids));
   for (const piece of JSON.parse(readFileSync(new URL("index.json", pieces)))) {
+    if (piece.cap) continue;
     assert.ok(seen.has(piece.id), piece.id);
   }
   for (const item of items) {
     assert.ok(item.category && item.label, item.id);
-    assert.ok(existsSync(new URL(item.id + ".webp", pieces)), item.id);
+    assert.ok(existsSync(thumbnail(item.id)), item.id);
   }
 });
 

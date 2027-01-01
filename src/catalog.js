@@ -1,4 +1,4 @@
-import { detailed, detailedDefaults, detailedSettings, fullCut, fullCuts } from "./detailed/settings.js";
+import { detailed, detailedDefaults, detailedSettings, designs, fullCut, fullCuts } from "./detailed/settings.js";
 import { printFile } from "./patterns.js";
 import { validateTraits } from "./traits.js";
 import { builds, defaultPreset, sculptSettings } from "./physiques.js";
@@ -76,9 +76,19 @@ export const cast = [
   },
 ];
 export const findModel = (id) => cast.find((x) => x.id === id);
-export const brows = [
-  101, 151, 145, 153, 115, 156, 121, 133, 110, 126, 148, 130,
-];
+export const browStyles = designs.brow.filter(row => row.mask);
+export const brows = browStyles.map(row => row.mask);
+// Preserve the nearest silhouette when opening a pre-vector mask.
+const browAliases = new Map([
+  [101, 201], [110, 209], [115, 205], [121, 203],
+  [126, 201], [130, 207], [133, 203], [145, 205],
+  [148, 211], [151, 201], [153, 204], [156, 206],
+]);
+export const currentBrow = id => browAliases.get(id) ?? id;
+// A saved zero means "the face's default". The same two original masks are
+// embedded in the prepared templates so offline and modular builds agree.
+export const fittedBrow = p => currentBrow(p.brow) ||
+  (findModel(p.base)?.body === "Male" ? 207 : 201);
 export const irises = ["Yvette", "Rimor", "Ella", "Raya", "Samira", "Astrid"];
 export const features = {
   eyeSize: "Eye size",
@@ -99,9 +109,9 @@ export const features = {
   hairVolume: "Volume",
 };
 export const starterWear = {
-  Tops: "Tops-007",
-  Bottoms: "Bottoms-003",
-  Shoes: "Shoes-007",
+  Tops: "Tops-Crew",
+  Bottoms: "Bottoms-Tailored",
+  Shoes: "Shoes-Kickflip",
 };
 // Reserved IDs keep saved projects stable when the numbered library grows.
 export const fantasyTones = [
@@ -161,14 +171,14 @@ export function project(id, blank = false) {
       m && blank
         ? {
             InnerBottom:
-              m.body === "Male" ? "InnerBottom-Default" : "InnerBottom-001",
-            InnerTop: m.body === "Male" ? "InnerTop-003" : "InnerTop-005",
+              m.body === "Male" ? "InnerBottom-Trunk" : "InnerBottom-Brief",
+            InnerTop: m.body === "Male" ? "InnerTop-Rib" : "InnerTop-Band",
             ...starterWear,
           }
         : {},
     locks: {},
     values: {},
-    tints: blank && m?.body === "Male" ? { "InnerTop-003.layer": "#ffffff" } : {},
+    tints: blank && m?.body === "Male" ? { "InnerTop-Rib.layer": "#ffffff" } : {},
     textures: {},
   };
 }
@@ -180,20 +190,17 @@ export function sculptStarter(id) {
   p.sculpt = { preset: defaultPreset(body) };
   p.wear = {
     InnerBottom: p.wear.InnerBottom,
-    InnerTop: male ? "InnerTop-003" : "InnerTop-005",
-    ...(male ? {} : { Tops: "Tops-028" }),
-    Bottoms: "Bottoms-118",
-    Shoes: "Shoes-007",
+    InnerTop: p.wear.InnerTop,
+    ...(male ? {} : { Tops: "Tops-Iris" }),
+    Bottoms: "Bottoms-Denim",
+    Shoes: "Shoes-Kickflip",
   };
   p.tone = male ? 21 : 15;
   p.hair = male ? "Dark Brown" : "Medium Brown";
   p.locks = { AllHair: male ? "AllHair-79e95dc780163479" : "AllHair-223" };
   p.iris = male ? "Rimor" : "Samira";
   p.eyeColor = male ? "#538d88" : "#b36a2a";
-  p.tints = {
-    ...(male ? p.tints : { "Tops-028.0": "#914659" }),
-    "Bottoms-118.0": "#31374f",
-  };
+  p.tints["Bottoms-Denim.0.primary"] = "#31374f";
   return p;
 }
 export function detailedStarter(id) {
@@ -202,6 +209,7 @@ export function detailedStarter(id) {
   p.build = detailed;
   p.shading = { preset: "AAA Anime" };
   p.detailed = detailedDefaults(body);
+  delete p.tints["Bottoms-Denim.0.primary"];
   if (body === "Female") p.locks = { AllHair: "AllHair-a5e131cedde06917" };
   p.eyeColor = "";
   return p;
@@ -267,9 +275,9 @@ export function validate(p, lib) {
     detailedSettings(findModel(p.base).body, p.detailed, lib.hair);
     if (p.build === detailed && p.outfit !== "none" && !Object.keys(p.wear || {}).length)
       throw Error("Anime needs fitted clothes. Choose wardrobe pieces or set outfit to none.");
-    if (p.build === detailed && fullCut(p) !== "Bald" && !fullCuts.has(fullCut(p)))
-      throw Error("Choose a full hairstyle for Anime.");
   }
+  if (p.base !== "import" && fullCut(p) !== "Bald" && !fullCuts.has(fullCut(p)))
+    throw Error("Choose a complete hairstyle.");
   validateTraits(p);
   if (p.preserveFullBody !== undefined && typeof p.preserveFullBody !== "boolean")
     throw Error("Invalid body export setting.");
@@ -288,7 +296,7 @@ export function validate(p, lib) {
     throw Error("Unknown hair color.");
   if (
     (p.iris && !irises.includes(p.iris)) ||
-    (p.brow && !brows.includes(p.brow))
+    (p.brow && !brows.includes(currentBrow(p.brow)))
   )
     throw Error("Unknown face texture.");
   for (const [key, v] of Object.entries(p.values))

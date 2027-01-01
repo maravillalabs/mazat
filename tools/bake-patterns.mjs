@@ -1,4 +1,5 @@
-// node tools/bake-patterns.mjs [--write]. Uses the same local resvg as bake-uniforms.
+// node tools/bake-patterns.mjs [--write | --stage-recon | --stage-tops-recon].
+// Uses the same local resvg as bake-uniforms.
 import fs from "node:fs";
 import { dirname } from "node:path";
 import { createRequire } from "node:module";
@@ -10,15 +11,21 @@ import { draft } from "./uniforms.mjs";
 import { rainPrint } from "./field-gear.mjs";
 import { packShell } from "./pack-prints.mjs";
 import { prints, printCuts, printFile } from "../src/patterns.js";
+import { fieldPrint } from "./atelier-bottom-camo.mjs";
 
 const { Resvg } = createRequire(
   new URL("../exports/shirt-tools/bake.cjs", import.meta.url),
 )("@resvg/resvg-js");
 const write = process.argv.includes("--write");
+const staging = process.argv.includes("--stage-recon") ? "Bottoms-Recon"
+  : process.argv.includes("--stage-tops-recon") ? "Tops-Recon" : "";
+const root = staging === "Bottoms-Recon" ? "exports/atelier-field/"
+  : staging === "Tops-Recon" ? "exports/atelier-tops/" : "public/library/";
 function save(file, data, size, channels = 1) {
-  const dest = "public/library/" + file;
+  if (staging && !file.startsWith("patterns/" + staging + "/")) return;
+  const dest = root + file;
   const png = encode({ width: size, height: size, data, channels, depth: 8 });
-  if (write) {
+  if (write || staging) {
     fs.mkdirSync(dirname(dest), { recursive: true });
     fs.writeFileSync(dest, png);
   } else if (!fs.readFileSync(dest).equals(png)) throw Error("Changed " + dest);
@@ -137,7 +144,22 @@ for (const [name, plate] of plates) {
     }
   save(printFile("hat", name), map, 512);
 }
-for (const id of printCuts) {
+for (const id of staging ? [staging] : printCuts) {
+  if (id === "Bottoms-Recon" || id === "Tops-Recon") {
+    const top = id === "Tops-Recon";
+    const source = top ? "Tops-Scout.png" : "Bottoms-Field.png";
+    const style = top ? (await import("./atelier-tops-duty.mjs")).reconStyle : undefined;
+    const place = fieldPrint({
+      color: fs.readFileSync(root + "pieces/" + source),
+      zone: fs.readFileSync(root + "pieces/zones/" + source),
+    }, style);
+    for (const [name, plate] of plates) {
+      const file = staging ? "patterns/" + id + "/" + name + ".png" : printFile(id, name);
+      save(file, place(j => plate[j]), size);
+    }
+    console.log(id);
+    continue;
+  }
   const cut = id.split("-")[1],
     art = artwork(cut);
   const coords = new Int32Array(size * size).fill(-1),
@@ -160,7 +182,7 @@ for (const id of printCuts) {
       coords[i] = at((px - left) * 0.59, (py - top) * 0.59);
       light *= 1 + 0.02 * Math.sin(px * 0.038) + 0.024 * Math.cos(py * 0.021);
     } else if (cut === "Rain") {
-      coords[i] = rainPrint(at, x, y);
+      coords[i] = rainPrint(at, x, y, true);
       if (y < 590)
         light *= 0.96 + 0.105 * Math.cos((x - 512) * 0.088 + y * 0.002);
     } else if (cut === "Bloused") {

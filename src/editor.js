@@ -1,4 +1,5 @@
-import { libraryUrl } from "./library-url.js";
+import { libraryBytes, libraryUrl } from "./library-url.js";
+import { readProjectIds, storedProject } from "./asset-ids.js";
 import { wearKey } from "./sides.js";
 import { version as appVersion } from "../package.json" with { type: "json" };
 import { normalizeHair } from "./hair.js";
@@ -29,7 +30,6 @@ import {
   Sunset,
   MoonStar,
   Sparkles,
-  Library,
   Boxes,
   Pause,
   Play,
@@ -59,10 +59,9 @@ import { templates as characters, fromTemplate } from "./templates.js";
 import { builds, buildDescriptions, buildLabel, usesSculpt } from "./physiques.js";
 import { detailed, detailedDefaults } from "./detailed/settings.js";
 import { findModel, project, validate, sculptStarter, detailedStarter } from "./catalog.js";
-import { readAvatar, packAvatar, projectSource } from "./avatar.js";
+import { readAvatar, packAvatar } from "./avatar.js";
 import { editableParts, fromBase64 } from "./compose.js";
 import { preview } from "./preview.js";
-import { libraryBrowser } from "./library.js";
 import { clothingView, panel, resetSection } from "./controls.js";
 import { recent, remember, download, encoded, forget } from "./projects.js";
 const icons = {
@@ -73,7 +72,6 @@ const icons = {
   Sunset,
   MoonStar,
   Sparkles,
-  Library,
   Boxes,
   Pause,
   Play,
@@ -109,7 +107,7 @@ const modal = $("modal"),
   content = $("content");
 let toastTimer;
 function notify(message) {
-  $("notice").textContent = t(message);
+  $("notice").textContent = Array.isArray(message) ? message.map(t).join(" ") : t(message);
   $("notice").hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => ($("notice").hidden = true), 4500);
@@ -233,7 +231,7 @@ function card(label, url, background, fn) {
   el.innerHTML =
     '<div class="picture"><img alt=""></div><div class="caption"><strong></strong><i data-lucide="arrow-right"></i></div>';
   el.querySelector("strong").textContent = label;
-  el.querySelector("img").src = url;
+  if (url) el.querySelector("img").src = url;
   el.onclick = fn;
   return el;
 }
@@ -310,7 +308,7 @@ function styles() {
     });
 }
 bind("create", styles);
-let brief = "", openLibrary;
+let brief = "";
 async function instructions() {
   let root = "the Mazat project directory";
   try {
@@ -335,7 +333,7 @@ async function instructions() {
       ? ["Follow .agents/skills/edit-avatar-item/SKILL.md."]
       : [
           "Use fitted assets. List starters with --list templateIndex. Search names together with --find and --body or find_assets. Check previews. Use --pieces ID --details or list_pieces for finishes and dyes. See examples/wardrobe.json. Only author library items on request.",
-          "Anime uses build AnimeDetailed, AAA Anime shading and a complete cut. See examples/anime-detailed.json. Keep detailed.hairMotion on auto unless requested or already set.",
+          "Anime uses build AnimeDetailed with AAA Anime shading. All templates use a complete cut or Bald. See examples/anime-detailed.json. Keep detailed.hairMotion on auto unless requested or already set.",
           "Merge chosen set fields. A new wear replaces the outfit. For different items on each side use the wearer’s left and right in sides and put only the opposite ID in pairs. See examples/asymmetric.json.",
         ]),
     "Save a new .avatar.json and .vrm under exports. Check both and return their paths. For an engine, follow .agents/skills/import-mazat/SKILL.md. Verify the chosen shader against the kit PNG and test motion separately. Say what remains unverified.",
@@ -344,13 +342,10 @@ async function instructions() {
 function agentDialog() {
   dialog(
     "Build with an agent",
-    '<p>Paste into your agent chat with a description or reference photo.</p><textarea id="brief" readonly aria-label="Agent instructions"></textarea><div class="agent-actions"><button id="copy-brief" class="primary"><i data-lucide="copy"></i>Copy instructions</button>' +
-      (openLibrary ? '<button class="quiet" id="open-library"><i data-lucide="library"></i>Asset library</button>' : '') +
-      '</div>',
+    '<p>Paste into your agent chat with a description or reference photo.</p><textarea id="brief" readonly aria-label="Agent instructions"></textarea><button id="copy-brief" class="primary"><i data-lucide="copy"></i>Copy instructions</button>',
   );
   $("brief").value = brief;
   bind("copy-brief", copyBrief);
-  if (openLibrary) bind("open-library", openLibrary);
 }
 async function copyBrief() {
   try {
@@ -393,13 +388,7 @@ let undo = [],
 const worker = new Worker(new URL("./worker.js", import.meta.url), {
   type: "module",
 });
-async function bytes(file) {
-  const r = await fetch(libraryUrl(file), {
-    cache: file.endsWith(".json") ? "no-cache" : "default",
-  });
-  if (!r.ok) throw Error("Missing local library file: " + file);
-  return new Uint8Array(await r.arrayBuffer());
-}
+const bytes = file => libraryBytes(file);
 const parseJSON = (b) => JSON.parse(new TextDecoder().decode(b));
 function refreshPanel() {
   if (recipe.base === "import" && loaded) {
@@ -475,6 +464,7 @@ function actions() {
   $("save").disabled = $("export").disabled = !output || !recipe.name.trim();
 }
 let shownTicket, dragging, inFlight, queuedPreview;
+let replacements = [];
 // Don't send every pointer event to a busy worker. Keep just the most
 // recent slider position and the authoritative build at pointer rest.
 function previewLatest() {
@@ -522,7 +512,7 @@ worker.onmessage = async ({ data: { ticket, bytes: result, error, source, refit,
   try {
     if (error) throw Error(error);
     const editable = readAvatar(result);
-    const nextParts = editableParts(editable.doc);
+    const nextParts = editableParts(editable.doc, recipe.base === "import");
     await viewer.show(result, !loaded, () => ticket === sequence, editable, source);
     if (ticket !== sequence) return;
     const wear = wearKey(recipe);
@@ -539,6 +529,10 @@ worker.onmessage = async ({ data: { ticket, bytes: result, error, source, refit,
     if (update) {
       delete $("controls").dataset.material;
       refreshPanel();
+    }
+    if (replacements.length) {
+      notify(replacements);
+      replacements = [];
     }
   } catch (e) {
     if (ticket !== sequence) return;
@@ -666,9 +660,12 @@ function openProject(p, id = crypto.randomUUID()) {
       throw Error(
         "This project needs its original asset library. Open the exported VRM instead.",
       );
-    p = normalizeHair(normalizeOutfit(p));
+    const changes = [], hairChanges = [];
+    p = normalizeHair(normalizeOutfit(readProjectIds(p), lib.pieces, changes), hairChanges);
     validate(p, lib);
-    viewer ??= preview(document.querySelector("canvas"));
+    viewer ??= preview(document.querySelector("canvas"), () =>
+      notify("Graphics restarted. Preview textures are smaller until you reopen the character. Exports keep full detail."),
+    );
     $("notice").hidden = true;
     modal.close();
     content.replaceChildren();
@@ -716,6 +713,9 @@ function openProject(p, id = crypto.randomUUID()) {
     $("all-recent").onclick = null;
     $("controls").scrollTop = 0;
     window.scrollTo(0, 0);
+    replacements = [];
+    if (changes.length) replacements.push("Some clothes were retired. Check the outfit before saving. Custom prints on retired pieces could not be transferred.");
+    if (hairChanges.length) replacements.push("A mixed hairstyle was replaced with the closest complete cut. Check the hair before saving.");
     rebuild();
   } catch (e) {
     notify(e.message);
@@ -872,19 +872,11 @@ window.ondrop = (e) => {
 async function save() {
   if (!output || !recipe.name.trim()) return;
   const saved = recipe;
-  if (saved.base === "import") {
-    const bytes = fromBase64(saved.source);
-    const source = projectSource(bytes);
-    if (source !== bytes) {
-      const cleaned = await encoded(new Blob([source]));
-      if (recipe !== saved) return;
-      saved.source = cleaned;
-    }
-  }
-  download(JSON.stringify(saved), saved.name.trim() + ".avatar.json");
+  const file = storedProject(saved);
+  download(JSON.stringify(file), saved.name.trim() + ".avatar.json");
   dirty = false;
   try {
-    await remember(session, saved, viewer.portrait());
+    await remember(session, file, viewer.portrait());
     notify("Project saved and downloaded.");
   } catch {
     notify("Project downloaded. Browser storage is unavailable.");
@@ -904,9 +896,9 @@ bind("export", () => {
     recipe.base === "import" ||
     doc.extensions.VRMC_vrm.meta.thumbnailImage != null
       ? undefined
-      : fromBase64(viewer.portrait(true).split(",")[1]);
+      : viewer.portrait(true)?.split(",")[1];
   download(
-    packAvatar(doc, [binary], binary.length, portrait),
+    packAvatar(doc, [binary], binary.length, portrait && fromBase64(portrait)),
     recipe.name.trim() + ".vrm",
   );
 });
@@ -1018,7 +1010,6 @@ loadCatalog()
     const catalog = parseJSON(b);
     catalog.pieces = wardrobeCatalog(parseJSON(await bytes("pieces/index.json")));
     lib = catalog;
-    if (lib.items?.length) openLibrary = libraryBrowser(lib, bytes);
     templates($("gallery"));
     if (webSamples) offerSamples(webSamples);
     showRecent();

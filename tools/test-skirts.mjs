@@ -7,10 +7,11 @@ import { compose } from "../src/compose.js";
 import { detailedSettings } from "../src/detailed/settings.js";
 import { stream } from "../src/fit.js";
 import { load } from "./shirt-model.mjs";
-import { needsReview, scoreSkirt, skirtPoses, skirtRig } from "./skirt-poses.mjs";
+import { limits, needsReview, scoreSkirt, skirtPoses, skirtRig } from "./skirt-poses.mjs";
 
 const library = JSON.parse(new TextDecoder().decode(await load("index.json")));
-const poses = (await skirtPoses()).filter(({ label }) =>
+const clips = await skirtPoses();
+const poses = clips.filter(({ label }) =>
   ["Bind", "Breathing", "Relaxed idle", "Standing", "Walk"].includes(label));
 
 // Exercise pure humanoid rotations without depending on the editor's clips
@@ -73,10 +74,10 @@ function checkExport(bytes, label, dress) {
 
 test("Exported pleats, bell, fitted hem and dress hold together through inward turns, both idles and walk leads", async () => {
   for (const [id, body, preset] of [
-    ["Bottoms-97b6fb69a0bf238f", "Female", "Athletic"],
-    ["Bottoms-137", "Female", "Hourglass"],
-    ["Bottoms-008", "Male", "Heavyweight"],
-    ["Onepiece-006", "Female", "Curvy"],
+    ["Bottoms-Circuit", "Female", "Athletic"],
+    ["Bottoms-Camellia", "Female", "Hourglass"],
+    ["Bottoms-Midi", "Male", "Heavyweight"],
+    ["Onepiece-School", "Female", "Curvy"],
   ]) {
     const p = detailedStarter(body === "Male" ? "Rimor" : "Yvette-Proto");
     p.tints = {};
@@ -92,10 +93,54 @@ test("Exported pleats, bell, fitted hem and dress hold together through inward t
   }
 });
 
-test("Changing hips in the editor yields the same skirt geometry and weights as a fresh VRM", async () => {
+test("Original dresses and skirts hold together in both idles and cover both knees on a stride", async () => {
+  const frames = clips.filter(({ label }) => ["Breathing", "Relaxed idle", "Walk", "Run"].includes(label));
+  for (const [id, body, preset, full = false] of [
+    ["Bottoms-Midi", "Female", "Athletic"],
+    ["Bottoms-Pencil", "Female", "Slim"],
+    ["Bottoms-Wrap", "Male", "Slim"],
+    ["Onepiece-Court", "Female", "Curvy"],
+    ["Onepiece-Riviera", "Female", "Hourglass"],
+    ["Onepiece-Riviera", "Male", "Slim"],
+    ["Onepiece-Matsuri", "Male", "Slim"],
+    ["Onepiece-Lyric", "Male", "Athletic"],
+    ["Onepiece-Cafe", "Male", "Slim"],
+    ["Bottoms-BoxPleat", "Male", "Heavyweight", true],
+    ["Bottoms-Pencil", "Female", "Curvy", true],
+    ["Bottoms-Wrap", "Male", "Slim", true],
+    ["Onepiece-Court", "Male", "Heavyweight", true],
+  ]) {
+    const p = detailedStarter(body === "Male" ? "Rimor" : "Yvette-Proto");
+    p.detailed = detailedSettings(body, { preset });
+    p.preserveFullBody = full;
+    const dress = id.startsWith("Onepiece-") ? id : undefined;
+    if (dress) {
+      delete p.wear.Tops;
+      delete p.wear.Bottoms;
+      p.wear.Onepiece = id;
+    } else {
+      p.wear.Tops = "Tops-Apex";
+      p.wear.Bottoms = id;
+    }
+    const scores = scoreSkirt(await compose(p, library, load), frames, dress);
+    for (const [i, score] of scores.entries()) {
+      const { label, frame } = frames[i];
+      const ok = label === "Run" ? score.contact <= limits.contact : !needsReview(score);
+      assert.ok(ok, [id, body, preset, full ? "full" : "standard", label, frame, JSON.stringify(score)].join(" "));
+    }
+  }
+});
+
+for (const skirt of ["Bottoms-Midi", "Bottoms-Midi"]) {
+  test("Changing hips preserves preview and VRM parity for " + skirt, () => checkRefit(skirt));
+}
+test("Changing hips keeps the full-body pleat fit in sync with the VRM", () => checkRefit("Bottoms-BoxPleat", true));
+
+async function checkRefit(skirt, full = false) {
   const p = detailedStarter("Yvette-Proto");
   p.tints = {};
-  p.wear.Bottoms = "Bottoms-008";
+  p.preserveFullBody = full;
+  p.wear.Bottoms = skirt;
   let refit;
   await compose(p, library, load, null, (fn) => { refit = fn; });
   for (const hips of [32, -19, 32]) {
@@ -116,4 +161,4 @@ test("Changing hips in the editor yields the same skirt geometry and weights as 
       assert.equal(live.attributes[key].findIndex((v, j) => v !== stored[j]), -1, key);
     }
   }
-});
+}

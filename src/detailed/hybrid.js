@@ -64,7 +64,7 @@ function warmSkin(source) {
 // the azimuth where that cheek should enter shadow from either direction.
 // The bisector gives the local light normal. The common part of the two
 // offsets is encoded in a small shift mask. Everything moves with the rig.
-function field(x, y) {
+function field(x, y, subtle) {
   const a = Math.abs(x);
   const width =
     1.38 +
@@ -74,34 +74,46 @@ function field(x, y) {
     0.044 * gaussian((a - 0.112) / 0.08) * gaussian((y - 0.524) / 0.052) -
     0.03 * gaussian((a - 0.092) / 0.077) * gaussian((y - 0.62) / 0.054) +
     0.014 * gaussian((a - 0.066) / 0.082) * gaussian((y - 0.72) / 0.05);
-  const side =
-    0.158 * gaussian((a - 0.009) / 0.0105) * gaussian((y - 0.654) / 0.016);
+  const side = subtle
+    ? 0.093 * gaussian((a - 0.004) / 0.0058) * gaussian((y - 0.657) / 0.01)
+    : 0.158 * gaussian((a - 0.009) / 0.0105) * gaussian((y - 0.654) / 0.016);
   const turn =
     pi *
     (x * width +
       Math.sign(x) * smooth(0, 0.065, a) * shape +
       Math.sign(x) * smooth(0, 0.007, a) * side);
+  const tip = subtle
+    ? 0.042 * gaussian(a / 0.008) * gaussian((y - 0.666) / 0.0045)
+    : 0.13 * gaussian(a / 0.014) * gaussian((y - 0.668) / 0.007);
   const tilt =
     0.055 * gaussian((y - 0.32) / 0.17) -
-    0.028 * gaussian((y - 0.71) / 0.125) -
-    0.13 * gaussian(a / 0.014) * gaussian((y - 0.668) / 0.007);
+    0.028 * gaussian((y - 0.71) / 0.125) - tip;
   return [
     Math.sin(turn) * Math.cos(tilt),
     Math.sin(tilt),
     Math.cos(turn) * Math.cos(tilt),
   ];
 }
-function shift(u, v) {
+function shift(u, v, subtle) {
   const x = Math.abs(u - 0.5);
   const oval = (x0, y0, w, h) =>
     gaussian((x - x0) / w) * gaussian((v - y0) / h);
   const socket = 0.14 * oval(0.105, 0.512, 0.075, 0.03);
-  const bridge = 0.68 * oval(0.007 - (v - 0.655) * 0.43, 0.655, 0.006, 0.01);
-  const tip = 0.67 * oval(0.004, 0.667, 0.012, 0.005);
+  const bridge = subtle
+    ? 0.56 * oval(0.0036 - (v - 0.657) * 0.18, 0.657, 0.0028, 0.0065)
+    : 0.68 * oval(0.007 - (v - 0.655) * 0.43, 0.655, 0.006, 0.01);
+  const tip = subtle
+    ? 0.56 * 0.32 * oval(0.002, 0.663, 0.005, 0.0028)
+    : 0.67 * oval(0.004, 0.667, 0.012, 0.005);
   const lower = 0.23 * oval(0, 0.787, 0.031, 0.006);
   return clamp(socket + bridge + tip + lower) ** 0.81;
 }
-function faceNormals(model, add, prim) {
+function noseTaper(u, v) {
+  // Keep the cheek and chin outlines at their original width.
+  return 1 - 0.43 * (1 - smooth(0.009, 0.039, Math.abs(u - 0.5))) *
+    (1 - smooth(0.012, 0.048, Math.abs(v - 0.657)));
+}
+function faceNormals(model, add, prim, subtle) {
   const { doc } = model,
     A = prim.attributes;
   const uv = stream(model, A.TEXCOORD_0);
@@ -116,7 +128,7 @@ function faceNormals(model, add, prim) {
       smooth(0.09, 0.26, v) *
       (1 - smooth(0.802, 0.89, v));
     if (!wgt) continue;
-    const N = field(x, v);
+    const N = field(x, v, subtle);
     for (let a = 0; a < 3; a++) nn[j + a] += wgt * (N[a] - nn[j + a]);
     const inv = 1 / Math.hypot(nn[j], nn[j + 1], nn[j + 2]);
     for (let a = 0; a < 3; a++) nn[j + a] *= inv;
@@ -161,7 +173,7 @@ function fabric(u, v) {
   return [0.104 * rim, 0.218 * rim, 0.363 * rim];
 }
 const mt = (m) => m.extensions?.VRMC_materials_mtoon;
-export function hybrid(model, shading, changes, chunks, length, imageAt) {
+export function hybrid(model, shading, changes, chunks, length, imageAt, subtleNose = false) {
   const { doc } = model;
   const extra = (doc.asset.extras ??= {});
   function add(data, more = {}) {
@@ -223,9 +235,12 @@ export function hybrid(model, shading, changes, chunks, length, imageAt) {
     }
     if (face) {
       const prim = active.find((p) => doc.materials[p.material] === m);
-      faceNormals(model, add, prim);
+      faceNormals(model, add, prim, subtleNose);
+      if (subtleNose)
+        t.outlineWidthMultiplyTexture = bind(texture("nose taper", cached("taper", 256, 1, noseTaper)));
+      const accents = cached(subtleNose ? "face-short" : "face", 512, 1, (u, v) => shift(u, v, subtleNose));
       t.shadingShiftTexture = {
-        ...bind(texture("facial accents", cached("face", 512, 1, shift))),
+        ...bind(texture("facial accents", accents)),
         scale: -0.092,
       };
     }

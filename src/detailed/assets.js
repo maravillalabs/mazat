@@ -17,8 +17,12 @@ export function unpack(input) {
 
 // Keep only the working figure and a few eye variants resident. Deduplicate
 // in-flight requests, but allow a retry if the network was interrupted.
-const parsed = new Map();
+const libraries = new WeakMap();
 function get(load, key) {
+  // Eye offsets address the vertex layout in their own library. Keep a
+  // second library in this process from reusing another revision's data.
+  let parsed = libraries.get(load);
+  if (!parsed) libraries.set(load, (parsed = new Map()));
   if (parsed.has(key)) {
     const value = parsed.get(key);
     parsed.delete(key);

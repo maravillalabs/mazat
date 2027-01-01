@@ -1,5 +1,6 @@
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { stream, syncBounds } from "./fit.js";
+import { refreshSculptIdentity } from "./export-identity.js";
 import { sculptSettings } from "./physiques.js";
 
 const bell = (d, w) => Math.exp(-(d * d) / (w * w));
@@ -22,9 +23,53 @@ function shirtFlex(x, y, z, inside, split) {
   return stride * (0.44 + lift) * (1 - 0.55 * center);
 }
 
+// The fitted coveralls already have two separate trouser legs. The
+// shared drape below pulls both legs across the body in a long stride.
+function suitMotion(pos, joints, weights, pivot, pelvis, left, right, bib) {
+  const scale = pivot.y;
+  for (let i = 0, j = 0; i < pos.length; i += 3, j += 4) {
+    const x = pos[i] / scale, y = pos[i + 1] / scale, z = pos[i + 2] / scale;
+    // Ease the tee into the front of the armhole where the short sleeve
+    // pulls back in a kick. Keep the straps and metal buttons rigid.
+    if (bib && y > 1.33 && y < 1.5) {
+      const ax = Math.abs(x);
+      const armhole = smooth(ax, 0.09, 0.115) * smooth(ax, 0.18, 0.14) *
+        smooth(y, 1.33, 1.4) * smooth(y, 1.5, 1.46) * smooth(z, 0.012, 0.04);
+      pos[i + 2] += scale * 0.012 * armhole;
+    }
+    if (y < 0.39 || y > 1.14) continue;
+    // Leave room for the knee, including the reduced PS2 mesh.
+    const knee = smooth(y, 0.39, 0.56) * smooth(y, 0.77, 0.65);
+    pos[i + 2] += scale * knee * (0.017 * smooth(z, -0.061, 0.025) - 0.01);
+    if (y < 0.77) continue;
+    // Move the inside edges together and lower the saddle a little.
+    // Ease the outside of each hip over the rising thigh.
+    const ax = Math.abs(x);
+    const front = smooth(y, 0.8, 0.90) * smooth(y, 1.14, 1.055) * smooth(z, -0.01, 0.045);
+    const thigh = front * smooth(ax, 0.035, 0.09);
+    const bridge = smooth(y, 0.77, 0.88) * smooth(y, 1, 0.928) * smooth(ax, 0.1, 0.015);
+    pos[i] += scale * (Math.sign(x) * 0.004 * thigh - x * 0.31 * bridge);
+    pos[i + 1] -= scale * 0.01 * bridge;
+    pos[i + 2] += scale * (0.011 * front - 0.012 * bridge * smooth(z, 0.009, -0.063));
+
+    // Transfer the opposite leg's share gradually, preserving paired
+    // weights on the exact centre seam. Keep helper bones untouched.
+    const ids = joints.subarray(j, j + 4);
+    const hip = ids.indexOf(pelvis), leg = ids.indexOf(x > 0 ? left : right);
+    if (hip < 0 || leg < 0) continue;
+    const far = ids.indexOf(x > 0 ? right : left);
+    const release = far < 0 ? 0 :
+      weights[j + far] * smooth(ax, 0, 0.009) * smooth(ax, 0.073, 0.016) * smooth(y, 1.045, 0.954);
+    if (far >= 0) weights[j + far] -= release;
+    const flex = Math.min(weights[j + hip], 0.085 * thigh);
+    weights[j + leg] += 0.35 * release + flex;
+    weights[j + hip] += 0.65 * release - flex;
+  }
+}
+
 // In a deep hip bend the front hem needs to travel with the thighs.
 // Keep sleeves and rigid accessories on their original joints.
-export function fitDrape(model, sculpted) {
+export function fitDrape(model, sculpted, preserveFullBody = false) {
   const { doc } = model;
   const body = doc.nodes.find((n) => n.name === "Body" && n.mesh != null);
   const skin = doc.skins[body.skin];
@@ -42,10 +87,21 @@ export function fitDrape(model, sculpted) {
     new Matrix4().fromArray(bind, 16 * left).invert(),
   );
   const parts = doc.meshes[body.mesh].primitives;
+  // Short hems need independent thigh motion. With all underlying skin
+  // present, release the full-length cuts early too to clear the thigh.
+  const thighCut = preserveFullBody
+    ? /^Bottoms-(Sport|Turnup|Pedal|Puff|PuffSash|Denim|Tailored|TailoredCheck|Flex|Wide|Track|Breeches|Field|Recon|Patrol)\./
+    : /^Bottoms-(Sport|Turnup|Pedal|Puff|PuffSash)\./;
+  const freeLegs = parts.some((q) =>
+    thighCut.test(doc.materials[q.material].extras?.mazatFabric?.key),
+  );
   const splitFront = /^Tops-(154|Initial_051)\./;
   const openCoat = parts.some((p) =>
     splitFront.test(doc.materials[p.material].extras?.mazatFabric?.key),
   );
+  const [release, waist] = freeLegs
+    ? (preserveFullBody ? [0.936, 1.024] : [0.829, 0.917])
+    : (openCoat ? [0.76, 0.87] : [0.70, 0.82]);
   const panel = parts
     .map((p) => doc.materials[p.material].extras?.mazatFabric)
     .find((info) => info?.skirt);
@@ -77,6 +133,10 @@ export function fitDrape(model, sculpted) {
       pos = stream(model, a.POSITION),
       weights = stream(model, a.WEIGHTS_0),
       joints = stream(model, a.JOINTS_0);
+    if (preserveFullBody && /^Onepiece-(Relay|Flier|Overalls)\./.test(info?.key)) {
+      suitMotion(pos, joints, weights, pivot, pelvis, left, right, info.key === "Onepiece-Overalls.0");
+      continue;
+    }
     for (const i of new Set(stream(model, p.indices))) {
       const x = pos[3 * i] / pivot.x,
         y = pos[3 * i + 1] / pivot.y,
@@ -93,7 +153,7 @@ export function fitDrape(model, sculpted) {
       // Release trousers earlier under split fronts so the thigh can move
       // through the opening without dragging the back of the coat inward.
       const follow = matched
-        ? matched[i] * (openCoat ? smooth(y, 0.76, 0.87) : smooth(y, 0.70, 0.82)) *
+        ? matched[i] * smooth(y, release, waist) *
           smooth(Math.hypot(x, z), 0.18, 0.54)
         : 1;
       const front = shirt
@@ -153,6 +213,15 @@ export function fitDrape(model, sculpted) {
                         : 1.77),
           );
       const mix = [1 - flex, flex * side, flex * (1 - side)];
+      // Keep the lower shirt with the moving thigh over each trouser leg.
+      if (freeLegs && shirt) {
+        const travel = (preserveFullBody ? smooth(y, 1.025, 0.91) : smooth(y, 0.985, 0.812)) *
+          smooth(Math.abs(x), 0.03, 0.76);
+        const leftShare = smooth(x, -0.7, 0.7);
+        mix[0] *= 1 - travel;
+        mix[1] += travel * (leftShare - mix[1]);
+        mix[2] += travel * (1 - leftShare - mix[2]);
+      }
       // A regular distribution across adjacent columns avoids a sharp
       // kink at the centre of a skirt when the legs move independently.
       let extra = 0,
@@ -241,6 +310,7 @@ export function resculpt(model, source, body, settings) {
   );
   doc.skins.forEach((s, i) => bindMatrices(model, s).set(source.binds[i]));
   sculpt(model, body, settings, source.mounts);
+  refreshSculptIdentity(doc, body, settings);
 }
 
 // Resolve the rig's T-pose, including the clavicles' original rotations.
@@ -536,7 +606,7 @@ export function sculpt(model, body, settings, mounts = model.mounts) {
     const mat = doc.materials[p.material];
     if (/_HairBack_/.test(mat.name)) continue;
     const fabric = mat.extras?.mazatFabric;
-    const mantle = fabric?.key === "Outerwear-Rain.0" || fabric?.key === "Outerwear-Ghillie.0";
+    const mantle = ["Outerwear-Rain.0", "Outerwear-Ghillie.0", "Outerwear-Harbor.0", "Outerwear-Dusk.0", "Outerwear-Neko.0"].includes(fabric?.key);
     const ease = fabric?.sleeveEase ?? 0;
     const openShoulders = fabric?.key === "Tops-Bardot.0";
     const slot = mantle ? "Mantle" : fabric?.skirt ? "Skirt" : fabric?.slot;

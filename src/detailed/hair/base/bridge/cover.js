@@ -19,7 +19,7 @@ function soften(x, cap, width) {
   const y = (x - cap + width) / width;
   return y < 0 ? x : cap - width + (width * y) / Math.hypot(1, y);
 }
-export function seatCover(model, hat, comms, optics, raised, hood = false) {
+export function seatCover(model, hat, comms, optics, raised, hood = false, fittedHood = false) {
   if (!hat || hat === "none") return seatBand(model);
   const d = model.doc;
   const scalp = bounds(model, /_HairBack_/);
@@ -49,8 +49,10 @@ export function seatCover(model, hat, comms, optics, raised, hood = false) {
       if (goggles) start = Math.min(start, -150);
       if (h < start) continue;
       const weight = fade(start, start + 64, h);
-      const top = soften(h, 84, 39);
-      const limit = Math.sqrt(1 - (Math.max(0, top - 6) / 95) ** 2);
+      // The fitted crown turns down sooner over the temples. Keep the
+      // quiff and buns tucked under that arc while letting the fringe out.
+      const top = soften(h, fittedHood ? 78 : 84, 39);
+      const limit = Math.sqrt(1 - (Math.max(0, top - 6) / (fittedHood ? 87 : 95)) ** 2);
       const seal = ear ? clamp((0.91 - Math.abs(Math.atan2(z, Math.abs(x)))) / 0.43) : 0;
       // In an open hood let the front locks come through the face opening.
       const free = hood && !goggles ? fade(1.07, 0.4, a) * fade(10, -62, h) : 0;

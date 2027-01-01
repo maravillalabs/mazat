@@ -22,14 +22,14 @@ export function rig(model, frame) {
 export function dressMode(garment) {
   const slot = typeof garment === "string" ? garment : garment?.Outerwear;
   if (slot === "Outerwear-Rain" || slot === "Outerwear-Ghillie") return "mantle";
-  if (slot === "Outerwear-Initial_013" || slot === "Outerwear-Initial_014") return "hood";
+  if (["Outerwear-Initial_013", "Outerwear-Initial_014", "Outerwear-Dusk", "Outerwear-Neko"].includes(slot)) return "hood";
   const pack = typeof garment === "string" ? garment : garment?.AccessoryBack;
   if (pack?.startsWith("AccessoryBack-")) return pack.endsWith("Rucksack") ? "ruck" : "pack";
 }
 function cover(d) {
   const active = d.meshes.flatMap((m) => m.primitives.map((q) => d.materials[q.material]?.name || ""));
   if (active.some((n) => /Military rain poncho|Ghillie hood/i.test(n))) return "mantle";
-  if (active.some((n) => / · (?:Cat ear )?hood _CLOTH/i.test(n))) return "hood";
+  if (active.some((n) => / · (?:Cat ear |Drawstring |Kitten )?hood _CLOTH/i.test(n))) return "hood";
   if (active.some((n) => /Large rucksack/i.test(n))) return "ruck";
   if (active.some((n) => /^Packs · /i.test(n))) return "pack";
 }

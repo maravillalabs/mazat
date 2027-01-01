@@ -1,24 +1,25 @@
-import { libraryUrl } from "../src/library-url.js";
+import { libraryBytes, libraryImage, libraryUrl } from "../src/library-url.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { unzipSync } from "fflate";
+import { existsSync, readFileSync } from "node:fs";
 import { decode, encode } from "fast-png";
 import { animeSettings } from "../src/integration/loader.mjs";
 import recorded from "./compatibility.json" with { type: "json" };
 import saved from "./projects-v1.json" with { type: "json" };
-import { readAvatar } from "../src/avatar.js";
+import { assetId, fabricKey, guideFile, storedProject, readProjectIds } from "../src/asset-ids.js";
+import { readAvatar, detailedHairReport } from "../src/avatar.js";
+import { stream } from "../src/fit.js";
 import { compose, imageAt } from "../src/compose.js";
-import { wardrobeCatalog, normalizeOutfit, fits } from "../src/wardrobe.js";
+import { wardrobeCatalog, normalizeOutfit, fits, rackEntries, finishes } from "../src/wardrobe.js";
 import { bald, normalizeHair, hairStyle } from "../src/hair.js";
 import { clothes, styles, selectPiece } from "../src/pieces.js";
 import { setPrint } from "../src/patterns.js";
-import { detailedStarter } from "../src/catalog.js";
+import { cast, project, sculptStarter, detailedStarter } from "../src/catalog.js";
 import { traits } from "../src/traits.js";
 import { presets, shadingFor, ranges } from "../src/shading.js";
 import { templates, fromTemplate } from "../src/templates.js";
-import { buildLocks } from "../src/strands.js";
+import { fullCuts, fullCut } from "../src/detailed/settings.js";
+import { decodeGuide } from "../src/detailed/hair/guide.js";
 import { listPieces, pieceArgs, labelFor } from "./pieces.mjs";
 import { findArgs, findAssets } from "./find.mjs";
 import { availableOptions, renderCharacter } from "./create.mjs";
@@ -31,25 +32,101 @@ const rows = wardrobeCatalog(json("pieces/index.json"));
 const pieces = new Map(rows.map(r => [r.id, r]));
 const record = " is new. Review it and run npm run compatibility:record.";
 
-test("source downloads preserve item IDs, archive references and raw resource links", () => {
-  const ids = new Set();
-  for (const { id, file, source, sha256 } of lib.items) {
-    assert(!ids.has(id), id);
-    ids.add(id);
-    assert.equal(source, id + ".mazatitem");
-    assert.equal(file, "items/" + source);
-    const bytes = load(file);
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256, file);
-    const contents = unzipSync(bytes);
-    const meta = JSON.parse(new TextDecoder().decode(contents["v1customitem/meta.json"]));
-    const group = contents["v1customitem/transferablegroups/" + meta.rootTransferableGroupId];
-    assert(group && Buffer.from(group).includes(meta.rootTransferableGroupResourceName), file);
-    assert(contents["thumbnails/thumbnail.png"]?.length, file);
+test("the shared library ships ready-to-use cuts without raw source packs", () => {
+  for (const key of ["items", "stock", "thumbnails", "hair", "detailed/outlines.bin"])
+    assert.equal(existsSync("public/library/" + key), false, key);
+  assert(!("items" in lib));
+  assert(lib.hair.every(x => x.label && /^#[a-f0-9]{6}$/i.test(x.color) && !x.file));
+  assert.deepEqual(rows.filter(x => x.guide).map(x => x.id), [...fullCuts.keys()]);
+  assert(rows.every(x => !x.shape && (x.parts || x.guide || (x.cap && x.hidden))));
+  for (const file of [...Object.values(lib.rigs), ...Object.values(lib.bases).map(x => x.file)]) {
+    const { doc, parts } = json(file);
+    assert.deepEqual(parts.map(p => p.roles), [["Face"], ["Body"]]);
+    assert.equal(doc.meshes.find(m => m.name === "Mazat · Hair").primitives.length, 0);
+    assert(doc.nodes.every(n => !/^J_Sec_Hair/.test(n.name)));
+    assert(doc.extensions.VRMC_springBone.springs.every(s => s.name !== "Hair"));
   }
-  for (const { category, source, file } of json("stock/index.json")) {
-    if (category !== "transferable" && category !== "transferablegroup") continue;
-    assert(source.startsWith("stock/asset/"), file);
-    assert(readFileSync("public/library/" + file).includes(source), file);
+});
+
+test("old hair pieces choose one cut, report the change once and preserve manual motion", async () => {
+  const locks = { Front: "Front-005", Back: "Back-144", Tied: "Tied-638" };
+  const old = { ...project("Yvette-Proto", true), locks, detailed: { hairMotion: "off" } };
+  const { recipe, hairChanges, bytes } = await renderCharacter(old);
+  const cut = fullCut(recipe);
+  assert.equal(fullCuts.get(cut).label, "Coiled bun");
+  assert.deepEqual(hairChanges, [{ replaced: locks, selected: cut, label: "Coiled bun" }]);
+  assert.deepEqual(detailedHairReport(readAvatar(bytes).doc), { resolved: "off", chains: 0 });
+  const changes = [];
+  const saved = storedProject(recipe);
+  assert.equal(saved.assetIds.hair, assetId("hair", cut));
+  const again = normalizeHair(readProjectIds(saved), changes);
+  assert.deepEqual(changes, []);
+  assert.deepEqual(again.locks, { AllHair: cut });
+  assert.equal(again.detailed.hairMotion, "off");
+  assert.throws(() => normalizeHair({ ...old, locks: { Back: locks.Front } }), /Unknown part/);
+  assert.throws(() => normalizeHair({ ...old, locks: { ...locks, AllHair: bald } }), /Bald/);
+  assert.equal(fullCut(normalizeHair({ ...old, locks: { AllHair: "AllHair-high-medium" } })), "AllHair-high-short");
+});
+
+test("compact builds keep the selected guide, moving joints, and a clean Bald export", async () => {
+  for (const name of ["momo", "roan"]) {
+    const p = fromTemplate(name);
+    const id = fullCut(p);
+    const paths = new Set();
+    const read = async file => { paths.add(file); return load(file); };
+    const model = readAvatar(await compose(p, lib, read));
+    const { doc } = model;
+    const { resolved, chains } = detailedHairReport(doc);
+    assert.equal(resolved, fullCuts.get(id).motion);
+    assert(chains > 0);
+    const head = doc.nodes.find(n => n.name === "Hair");
+    const bones = doc.skins[head.skin].joints.map(j => doc.nodes[j].name);
+    const cut = doc.meshes[head.mesh].primitives.find(q => q.extras?.mazatDesign?.role === "hair");
+    assert.equal(cut.extras.mazatDesign.assetId, assetId("hair", id));
+    const w = stream(model, cut.attributes.WEIGHTS_0);
+    const j = stream(model, cut.attributes.JOINTS_0);
+    assert(j.some((joint, i) => w[i] > 0 && bones[joint].startsWith("Mazat_Hair_")));
+    assert(paths.has(guideFile(id)));
+    paths.clear();
+    const shaved = readAvatar(await compose({ ...p, locks: { AllHair: bald } }, lib, read));
+    assert.deepEqual(detailedHairReport(shaved.doc), { resolved: "off", chains: 0 });
+    assert(![...paths].some(file => file.startsWith("detailed/hair/")));
+    // The cut is installed between the seam lookup and the Chibi warp.
+    // The attachment must not leave neck edits pointing at a stale buffer.
+    const skin = m => {
+      const q = m.doc.meshes.flatMap(x => x.primitives)
+        .find(t => /_Body_\d+_SKIN/.test(m.doc.materials[t.material].name));
+      const v = stream(m, q.attributes.POSITION);
+      const indices = stream(m, q.indices);
+      return Float32Array.from({ length: indices.length * 3 }, (_, i) =>
+        v[indices[Math.floor(i / 3)] * 3 + i % 3]);
+    };
+    assert.deepEqual(skin(model), skin(shaved));
+  }
+});
+
+test("retiring hair bones keeps jeans and poncho on the intended limbs of both rigs", async () => {
+  for (const base of ["Yvette-Proto", "Rimor"]) {
+    const wear = { Bottoms: "Bottoms-Denim", Outerwear: "Outerwear-Harbor" };
+    const model = readAvatar(await compose({ ...detailedStarter(base), wear, tints: {} }, lib, async file => load(file)));
+    const { doc } = model;
+    const body = doc.nodes.find(n => n.name === "Body");
+    const bones = doc.skins[body.skin].joints.map(i => doc.nodes[i].name);
+    const jointNames = { Outerwear: new Set(), Bottoms: new Set() };
+    for (const q of doc.meshes[body.mesh].primitives) {
+      const used = jointNames[doc.materials[q.material].extras?.mazatFabric?.slot];
+      if (!used) continue;
+      const w = stream(model, q.attributes.WEIGHTS_0);
+      const j = stream(model, q.attributes.JOINTS_0);
+      for (const v of new Set(stream(model, q.indices)))
+        for (let k = v * 4; k < v * 4 + 4; k++)
+          if (w[k] > 0.04) used.add(bones[j[k]]);
+    }
+    for (const side of ["L", "R"]) {
+      assert(jointNames.Outerwear.has("J_Bip_" + side + "_UpperArm"));
+      for (const bone of ["UpperLeg", "LowerLeg"]) assert(jointNames.Bottoms.has("J_Bip_" + side + "_" + bone));
+    }
+    for (const bone of jointNames.Bottoms) assert.doesNotMatch(bone, /Arm|Hand|Finger|Hair|Head/);
   }
 });
 
@@ -125,11 +202,11 @@ test("the agent wardrobe walkthrough resolves fitted pieces, previews and finish
   assert.throws(() => pieceArgs(["--offset", "-1"]));
 });
 
-test("agent exports honor the editor's fabric layout and pattern and keep legacy artwork", async () => {
-  const id = "Tops-128", key = id + ".3";
+test("agent exports keep current artwork and patterns while replacing retired layouts", async () => {
+  const id = "Tops-Point", key = id + ".0";
   const p = detailedStarter("Yvette-Proto");
   selectPiece(p, "Tops", id, rows);
-  selectPiece(p, "Bottoms", "Bottoms-Bloused", rows);
+  selectPiece(p, "Bottoms", "Bottoms-Recon", rows);
   setPrint(p, p.wear.Bottoms, "arctic");
   p.textures[key] = Buffer.from(encode({
     width: 1, height: 1, data: Uint8Array.of(31, 90, 83, 255), channels: 4,
@@ -139,15 +216,23 @@ test("agent exports honor the editor's fabric layout and pattern and keep legacy
     assert.deepEqual(recipe.patterns, p.patterns);
     assert.equal(recipe.textureLayouts?.[id], expected);
     const model = readAvatar(bytes);
-    const i = model.doc.materials.findIndex(m => m.extras?.mazatFabric?.key === key);
+    const i = model.doc.materials.findIndex(m => m.extras?.mazatFabric?.key === fabricKey(key, true));
     assert.ok(i >= 0);
-    assert.match(model.doc.materials[i].extras.mazatFabric.label, expected ? /Buttons$/ : /Tie$/);
+    assert.ok(model.doc.materials[i].extras.mazatFabric.label);
     assert.equal(decode(imageAt(model, i)).width, 1);
   }
-  await check(p, 2);
-  await check({ wear: p.wear, patterns: p.patterns, textures: p.textures }, 2);
-  delete p.textureLayouts;
   await check(p, undefined);
+  await check({ wear: p.wear, patterns: p.patterns, textures: p.textures }, undefined);
+  await check({ ...p, textureLayouts: { [id]: 2 } }, 2);
+  const { recipe, wardrobeChanges } = await renderCharacter({
+    ...p,
+    wear: { ...p.wear, Bottoms: "Bottoms-Bloused" },
+    patterns: { "Bottoms-Bloused": "arctic" },
+    textures: { ...p.textures, "Bottoms-Bloused.0": p.textures[key] },
+  });
+  assert.deepEqual(wardrobeChanges, [{ from: "Bottoms-Bloused", to: "Bottoms-Recon" }]);
+  assert.deepEqual(recipe.patterns, p.patterns);
+  assert.deepEqual(recipe.textures, p.textures);
   await assert.rejects(renderCharacter({ ...p, textureLayouts: { [id]: 9 } }), /textureLayouts/);
   await assert.rejects(renderCharacter({ ...p, patterns: { [id]: "unknown" } }), /fabric pattern/);
 });
@@ -169,7 +254,7 @@ test("a short agent search produces usable fields, previews and wardrobe keys", 
   assert.equal(iris.set.detailed.iris, example.detailed.iris);
   assert.deepEqual(look.set.detailed.makeup, example.detailed.makeup);
   assert.equal(look.set.lip, example.lip);
-  assert.equal(found.baseLayers.InnerBottom, "InnerBottom-001");
+  assert.equal(found.baseLayers.InnerBottom, "InnerBottom-Brief");
   for (const item of clothes) {
     const [[slot, id]] = Object.entries(item.set.wear);
     assert.equal(pieces.get(id).slot, slot);
@@ -181,6 +266,56 @@ test("a short agent search produces usable fields, previews and wardrobe keys", 
   assert(scoped["detailed.designs.iris"].some(x => x.id === example.detailed.iris));
   await assert.rejects(availableOptions(["detailed.unknown"]), /Unknown option/);
   await assert.rejects(availableOptions(["constructor"]), /Unknown option/);
+});
+
+test("new characters, patterns and restored selections use current garments", async () => {
+  const { patterns } = await availableOptions(["patterns"]);
+  const current = id => assert.ok(pieces.get(id)?.parts && !pieces.get(id).hidden, id);
+  for (const id of patterns.pieces) current(id);
+  for (const recipe of [
+    ...templates.map(t => fromTemplate(t.id)),
+    ...cast.flatMap(({ id }) => [project(id, true), sculptStarter(id), detailedStarter(id)]),
+  ]) {
+    for (const id of Object.values(recipe.wear)) current(id);
+  }
+  for (const body of ["Female", "Male"]) {
+    const visible = Object.keys(clothes).flatMap(slot => rackEntries(rows, slot, body))
+      .flatMap(tile => finishes(rows, tile, body));
+    const expected = rows.filter(x => x.parts && !x.hidden && fits(x, body));
+    assert.deepEqual(new Set(visible.map(x => x.id)), new Set(expected.map(x => x.id)));
+    for (const row of visible) {
+      assert.doesNotMatch(row.id, /-(?:Initial_|Default$|\d+$|[a-f0-9]{16}$)/, row.id);
+      if (row.family) current(row.family);
+    }
+    for (const id of ["Shoes-Initial_1001", "Bottoms-1de3aa8c6c60f86f", "Tops-f48bcbc5e79b2f0e", "Bottoms-e36e41bb8563581c"]) {
+      const slot = id.split("-")[0];
+      assert.ok(!pieces.has(id), id);
+      assert.ok(!rackEntries(rows, slot, body, id).some(x => x.id === id), id);
+      const restored = normalizeOutfit({ wear: { [slot]: id } }, rows);
+      for (const next of Object.values(restored.wear)) current(next);
+    }
+  }
+});
+
+test("shirt reviews use every current finish on the matching Anime starter", async () => {
+  const { lineup, outfit } = await import("./shirt-review/catalog.mjs");
+  const entries = lineup();
+  assert.equal(entries.length, new Set(entries.map(item => item.key)).size);
+  for (const body of ["Female", "Male"]) {
+    const slots = ["InnerTop", "Tops", "Outerwear", "AccessorySide"];
+    const expected = rows.filter(x => slots.includes(x.slot) && !x.hidden && fits(x, body));
+    const items = entries.filter(item => item.body === body);
+    assert.deepEqual(new Set(items.map(x => x.id)), new Set(expected.map(x => x.id)));
+    for (const item of items) {
+      const p = outfit(item);
+      assert.equal(p.build, "AnimeDetailed");
+      assert.equal(p.detailed.preset, "Athletic");
+      assert.equal(p.wear[item.slot], item.id);
+      assert.equal(p.wear.Bottoms, "Bottoms-Denim");
+      if (item.category === "Outerwear") assert.equal(p.wear.Tops, "Tops-Crew");
+      for (const id of Object.values(p.wear)) assert.ok(pieces.has(id) && !pieces.get(id).hidden, id);
+    }
+  }
 });
 
 test("every visible clothing name and Detailed design finds its own preview first", async () => {
@@ -212,7 +347,7 @@ test("descriptive searches mark partial matches without changing colors or relax
   }
   assert(results[0].choices.every(x => x.set.locks || x.set.style));
   assert.equal(results[1].choices[0].label, "Peach tea");
-  assert.equal(results[2].choices[0].set.wear.Tops, "Tops-009");
+  assert.equal(results[2].choices[0].set.wear.Tops, "Tops-Cloud");
   assert.equal(results[3].choices[0].set.detailed.iris, "opal");
   assert.equal(results[4].choices[0].set.detailed.brow, "dawn");
   const { results: filtered } = await findAssets({ terms: ["navy hoodie", "short hair"], slot: "Shoes" });
@@ -249,8 +384,11 @@ test("agent searches respect tag intersections, full cuts and body-specific prev
   });
   assert.deepEqual(rig.choices[0].set, { style: "Ella", locks: {} });
   assert.equal(brow.choices[0].set.detailed.brow, "dawn");
-  assert.equal(tank.choices[0].set.wear.InnerTop, "InnerTop-003");
-  assert.equal(tank.choices[0].preview, "pieces/InnerTop-003-male.webp");
+  assert.equal(tank.choices[0].set.wear.InnerTop, "InnerTop-Rib");
+  assert.equal(tank.choices[0].preview, "pieces/InnerTop-Rib.webp");
+  const legacy = await listPieces(pieceArgs(["InnerTop-003", "--body", "Male"]));
+  assert.equal(legacy.total, 0);
+  assert(readFileSync("public/library/" + tank.choices[0].preview).length > 0);
   assert.equal(miss.total, 0);
   assert(miss.hint);
   assert.throws(() => findArgs(["foo", "--bogus"]));
@@ -272,34 +410,40 @@ test("every released item still resolves in its saved slot or has a migration", 
   assert.equal(rows.length, pieces.size, "Duplicate piece ID");
   assert.ok(!pieces.has(bald));
   for (const r of rows) {
+    if (r.cap) { assert(r.hidden); continue; }
     const slots = r.parts ? clothes : styles;
     assert.ok(Object.hasOwn(slots, r.slot), r.id);
     const known = r.parts ? recorded.wear : recorded.locks;
-    assert.ok(known[r.slot]?.includes(r.id), r.id + record);
+    assert.ok(known[r.slot]?.includes(r.id) || (r.guide && cast.some(m => m.id === r.id)), r.id + record);
     if (r.family) assert.ok(pieces.has(r.family), r.id + " needs its base cut");
-    if (r.shape) assert.notEqual(hairStyle(r).order, Infinity, r.id + " needs a style label");
+    if (r.guide) assert.notEqual(hairStyle(r).order, Infinity, r.id + " needs a style label");
   }
   for (const key of ["wear", "locks"]) {
     for (const [slot, ids] of Object.entries(recorded[key])) {
       for (const id of ids) {
-        const old = { [key]: { [slot]: id } };
+        const old = { [key]: { [slot]: id }, ...(key === "locks" && { style: "Rimor" }) };
         const next = normalizeHair(normalizeOutfit(old));
         assert.deepEqual(normalizeHair(normalizeOutfit(next)), next, id);
         if (key === "wear" && slot === "Socks" && ["Socks-110", "Socks-111"].includes(id)) {
           assert.deepEqual(next, { wear: {}, outfit: "none" });
           const combo = normalizeOutfit({
-            wear: { Socks: id, Tops: "Tops-001" },
-            tints: { [id + ".0.primary"]: "#aa2211", "Tops-001.0": "#222222" },
+            wear: { Socks: id, Tops: "Tops-Crew" },
+            tints: { [id + ".0.primary"]: "#aa2211", "Tops-Crew.0": "#222222" },
             textures: { [id + ".0"]: "retired" },
           });
-          assert.deepEqual(combo.wear, { Tops: "Tops-001" });
-          assert.deepEqual(combo.tints, { "Tops-001.0": "#222222" });
+          assert.deepEqual(combo.wear, { Tops: "Tops-Crew" });
+          assert.deepEqual(combo.tints, { "Tops-Crew.0": "#222222" });
           assert.deepEqual(combo.textures, {});
+          continue;
+        }
+        if (key === "locks") {
+          const selected = fullCut(next);
+          assert(selected === bald || fullCuts.has(selected), id);
+          assert(Object.keys(next.locks).every(k => k === "AllHair" || k === "Base" && next.locks.Base === "Base-001"));
           continue;
         }
         assert.ok(Object.keys(next[key]).length, id + " lost its replacement");
         for (const [target, item] of Object.entries(next[key])) {
-          if (item === bald && key === "locks" && target === "AllHair") continue;
           const row = pieces.get(item);
           assert.ok(row && (row.slot === target || row.legacySlot === target) &&
             (key === "wear") === Boolean(row.parts), id + " no longer loads in " + slot);
@@ -311,36 +455,27 @@ test("every released item still resolves in its saved slot or has a migration", 
 
 test("all hair and both body fits have valid buffers, triangles and skin weights", () => {
   for (const row of rows) {
-    const meshes = row.shape ? [row.shape] :
-      row.parts?.flatMap(part => [part.Astrid, part.Rimor]) ?? [];
+    if (row.guide) {
+      const mesh = decodeGuide(row.id, load(guideFile(row.id)));
+      assert(mesh.pos.every(Number.isFinite) && mesh.normal.every(Number.isFinite) &&
+        mesh.uv.every(Number.isFinite) && mesh.index.every(i => i * 3 < mesh.pos.length), row.label);
+      assert(existsSync("public/library/" + guideFile(row.id, "webp")));
+      continue;
+    }
+    const meshes = row.parts?.flatMap(part => [part.Astrid, part.Rimor]) ?? [];
     for (const { file, n, count } of meshes) {
       const bytes = load("pieces/" + file);
-      const offset = n * (row.shape ? 32 : 56);
+      const offset = n * 56;
       assert.ok(n > 0 && count > 0 && count % 3 === 0, file);
       assert.equal(bytes.length, offset + 2 * count, file);
       const triangles = new Uint16Array(bytes.buffer, offset, count);
       assert.ok(triangles.every(i => i < n), file);
       const attributes = new Float32Array(bytes.buffer, 0, n * 8);
       assert.ok(attributes.every(Number.isFinite), file);
-      if (row.shape?.coils) {
-        for (let i = 3 * n; i < 6 * n; i += 3)
-          assert.ok(Math.abs(Math.hypot(...attributes.subarray(i, i + 3)) - 1) < 0.001, file);
-        assert.ok(attributes.subarray(6 * n).every(x => x >= 0 && x <= 1), file);
-      } else if (row.shape) {
-        assert.equal(n % 5, 0, file);
-        for (const mode of ["Sculpt", "Chibi", "PS2"]) {
-          const mesh = buildLocks(attributes.subarray(0, n * 3), attributes.subarray(n * 6),
-            mode === "Chibi", mode === "PS2");
-          assert.ok(mesh.pos.length && mesh.pos.every(Number.isFinite) &&
-            mesh.normal.every(Number.isFinite) && mesh.uv.every(Number.isFinite) &&
-            mesh.index.length && mesh.index.every(i => i * 3 < mesh.pos.length), file + " " + mode);
-        }
-      } else {
-        const w = new Float32Array(bytes.buffer, n * 40, n * 4);
-        for (let i = 0; i < w.length; i += 4) {
-          const sum = w[i] + w[i + 1] + w[i + 2] + w[i + 3];
-          assert.ok(Math.abs(sum - 1) < 0.001, file + " invalid skin weights");
-        }
+      const w = new Float32Array(bytes.buffer, n * 40, n * 4);
+      for (let i = 0; i < w.length; i += 4) {
+        const sum = w[i] + w[i + 1] + w[i + 2] + w[i + 3];
+        assert.ok(Math.abs(sum - 1) < 0.001, file + " invalid skin weights");
       }
     }
   }
@@ -396,34 +531,26 @@ test("Anime exports keep cel parameters, light-touch face art and a hardware mas
   assert.deepEqual(face(off).data, light.data);
 });
 
-test("coiled cuts share the strand texture and keep their rig across exports", async () => {
-  const cuts = ["AllHair-high-short", "AllHair-afro-short"];
-  const extra = rows.find(r => r.slot === "Ahoge" && r.shape);
-  const hair = "Medium Brown";
+test("coiled cuts use their own guide and palette across all native rigs", async () => {
   for (const build of ["Sculpt", "Chibi", "PS2"]) {
-    // Each build may downsample or tint its atlas. Compare with a strand
-    // cut exported through the same preset and build, not the raw PNG.
-    const reference = readAvatar(await compose({
-      ...fromTemplate("mika"), build, hair, locks: { AllHair: "AllHair-caesar" },
-    }, lib, async file => load(file)));
-    const head = reference.doc.nodes.find(n => n.name === "Hair");
-    const first = reference.doc.meshes[head.mesh].primitives[0];
-    const source = imageAt(reference, first.material);
-    assert.ok(source?.length);
-    for (const AllHair of cuts) {
+    for (const AllHair of ["AllHair-high-short", "AllHair-afro-short"]) {
+      const paths = new Set();
       const model = readAvatar(await compose({
-        ...fromTemplate("mika"), build, locks: { AllHair, Ahoge: extra.id }, hair,
+        ...fromTemplate("mika"), build, locks: { AllHair }, hair: "Medium Brown",
         values: { hairLength: 40, hairVolume: -35 },
-      }, lib, async file => load(file)));
+      }, lib, async file => { paths.add(file); return load(file); }));
       const { doc } = model;
       const node = doc.nodes.find(n => n.name === "Hair");
-      const primitives = doc.meshes[node.mesh].primitives;
-      const coils = primitives.filter(q => q.extras?.mazatCoils);
-      assert.equal(coils.length, 1, build);
-      const [shell] = coils;
+      const cuts = doc.meshes[node.mesh].primitives.filter(q => q.extras?.mazatDesign?.role === "hair");
+      assert.equal(cuts.length, 1);
+      const [shell] = cuts;
+      assert.deepEqual([...paths].filter(f => f.startsWith("detailed/hair/")), [guideFile(AllHair)]);
+      assert.equal(shell.extras.mazatDesign.assetId, assetId("hair", AllHair));
+      assert.equal(doc.asset.extras.mazatHair.style, assetId("hair", AllHair));
+      assert.equal(doc.asset.extras.mazatHair.color, lib.hair.find(h => h.label === "Medium Brown").color);
       assert.ok(doc.accessors[shell.attributes.WEIGHTS_0].count > 0);
-      assert.ok(primitives.some(q => q !== shell && q.material === shell.material));
-      assert.deepEqual(imageAt(model, shell.material), source, build + " " + AllHair);
+      const { width, height } = decode(imageAt(model, shell.material));
+      assert(width >= 256 && height >= 256);
     }
   }
 });
@@ -452,11 +579,55 @@ test("old shading IDs load and every Anime preset exports with a custom override
   }
 });
 
+test("a dropped thumbnail retries once, unless its rack has already changed", t => {
+  const pending = [];
+  t.mock.method(globalThis, "setTimeout", fn => pending.push(fn));
+  class Thumbnail extends EventTarget {
+    isConnected = true;
+    requests = [];
+    set src(url) { this.requests.push(url); }
+    getAttribute(name) { return name === "src" ? this.requests.at(-1) : null; }
+  }
+  const selected = new Thumbnail(), removed = new Thumbnail(), changed = new Thumbnail();
+  const file = "models/sculpt-Male-Slim.webp";
+  let missing = 0;
+  for (const image of [selected, removed, changed]) {
+    libraryImage(image, file, () => missing++);
+    image.dispatchEvent(new Event("error"));
+  }
+  removed.isConnected = false;
+  changed.src = "new.webp";
+  for (const retry of pending.splice(0)) retry();
+  assert.equal(missing, 0);
+  assert.deepEqual(selected.requests, [libraryUrl(file), libraryUrl(file)]);
+  assert.deepEqual(removed.requests, [libraryUrl(file)]);
+  assert.equal(changed.getAttribute("src"), "new.webp");
+  selected.dispatchEvent(new Event("error"));
+  assert.equal(missing, 1);
+  assert.equal(pending.length, 0);
+});
+
+test("a lost wardrobe request retries the same revision once, without retrying a 404", async t => {
+  const requests = [];
+  const path = "pieces/Socks-Knee.png";
+  const url = libraryUrl(path, "../library/");
+  t.mock.method(globalThis, "fetch", async (src, options) => {
+    requests.push([src, options.cache]);
+    if (requests.length === 1) throw new TypeError("Failed to fetch");
+    if (requests.length === 2) return new Response(Uint8Array.of(13, 9));
+    return new Response(null, { status: 404 });
+  });
+  assert.deepEqual(await libraryBytes(path, "../library/", true), Uint8Array.of(13, 9));
+  assert.deepEqual(requests, [[url, "reload"], [url, "reload"]]);
+  await assert.rejects(libraryBytes(path), /Missing local asset/);
+  assert.equal(requests.length, 3);
+});
+
 test("editor and worker resolve revised clothing files under the same library root", () => {
   const folders = JSON.parse(readFileSync("tools/library-lock.json"));
   const root = new URL("https://example.com/studio/");
-  for (const file of ["index.json", "pieces/index.json", "pieces/Bottoms-004.webp",
-    "pieces/zones/Bottoms-004.png", lib.solar[pieces.get("Bottoms-004").parts[0].map]]) {
+  for (const file of ["index.json", "pieces/index.json", "pieces/Bottoms-Denim.webp",
+    "pieces/zones/Bottoms-Denim.png", lib.solar[pieces.get("Bottoms-Denim").parts[0].map]]) {
     const group = file.includes("/") ? file.split("/")[0] : ".";
     const expected = new URL("library/" + file, root);
     expected.searchParams.set("rev", folders[group].sha256.slice(0, 16));

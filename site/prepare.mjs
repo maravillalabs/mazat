@@ -82,12 +82,14 @@ for (const path of [
   "tools/create.mjs",
   "tools/pieces.mjs",
   "tools/find.mjs",
+  "tools/tag-review/schema.mjs",
   "tools/qa-shirts.mjs",
   "tools/qa-skirts.mjs",
   "tools/skirt-poses.mjs",
   "tools/qa-detailed.mjs",
   "tools/qa-hair-motion.mjs",
   "src/integration/vrm/springs.mjs",
+  "docs/asset-identity.md",
   "docs/anime-detailed.md",
   "docs/accessories.md",
   "docs/tactical-gear.md",
@@ -104,7 +106,14 @@ for (const path of [
   "tools/mcp.js",
   "examples/anime.json",
   ...[
+    "asset-ids",
+    "atelier-bottom-fit",
+    "atelier-jewel-cuff",
+    "atelier-jewel-fit",
+    "atelier-sock-fit",
+    "atelier-warm-fit",
     "avatar",
+    "brow-surface",
     "catalog",
     "cel",
     "chibi",
@@ -122,6 +131,7 @@ for (const path of [
     "gear",
     "face-gear",
     "eyewear",
+    "export-identity",
     "layers",
     "markings",
     "mobile",
@@ -130,6 +140,7 @@ for (const path of [
     "pieces",
     "rig",
     "physiques",
+    "shape-profiles",
     "ps2",
     "ps2-occlusion",
     "sculpt",
@@ -142,12 +153,14 @@ for (const path of [
     "signature-head",
     "signature-head-fit",
     "signature-head-data",
-    "strands",
     "templates",
     "traits",
+    "retired-wardrobe",
     "wardrobe",
   ].map((x) => "src/" + x + ".js"),
   "src/wardrobe.json",
+  "src/wardrobe-archive.json",
+  "src/asset-ids.json",
   "src/asset-tags.json",
   "src/shirt-coverage.json",
   "src/hairstyles.json",
@@ -239,16 +252,6 @@ write(
   ),
 );
 write(out + "studio-base.zip", zipSync(zip, { level: 6 }));
-// Keep the separate raw resource collection on GitHub, pinned
-// to the same revision. Local builds use the full tree.
-const sha = process.env.MAZAT_PAGES_SHA;
-if (sha) {
-  if (!/^[0-9a-f]{40}$/.test(sha)) throw Error("Invalid Pages revision");
-  write(entry, read(entry, "utf8").replace("<html ",
-    '<html data-stock="https://raw.githubusercontent.com/maravillalabs/mazat/' + sha + '/public/library/" '));
-}
-cpSync("public/library", out + "web/studio/library", {
-  recursive: true,
-  filter: (path) => !sha || !path.replaceAll("\\", "/").endsWith("/stock/data"),
-});
+// Both distributions use the complete fitted library from this checkout.
+cpSync("public/library", out + "web/studio/library", { recursive: true });
 console.log("Prepared the browser editor, library and desktop package inputs.");

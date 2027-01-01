@@ -53,8 +53,8 @@ def studio_master(folder, mode, retro):
     output(base, "OPACITY" if transparent else "OPACITY_MASK", "A")
     if retro:
         code = """
-float3 softN = normalWS.yzx;
-float3 pos = worldPos.yzx;
+float3 softN = normalWS.yzx * float3(-1., 1., 1.);
+float3 pos = worldPos.yzx * float3(-1., 1., 1.);
 float3 albedo = tex * tint * ao;
 """ + (kit / "ps2.hlsl").read_text(encoding="utf-8")
         lit = formula(code, 0, dict(
@@ -121,7 +121,7 @@ def studio_mesh(folder, original, light, retro):
         if retro:
             name = src.get_name()
             facet, group = (.97, 0)
-            if "Mazat" in name or "Rose" in name:
+            if "Mazat" in name and any(k in name.lower() for k in ("gold", "earrings", "cuffs", "piercings")):
                 group = 5
             elif "Eye" in name or "FaceBrow" in name:
                 facet, group = .2, 4 if "EyeIris" in name else 3

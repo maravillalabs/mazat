@@ -55,7 +55,7 @@ export function finishPoncho(sex, part, g) {
 // driven almost entirely by the upper arm, including vertices at the wrist.
 // The offline pose fit stores mirrored corrections to those columns only.
 // Apply after body shaping and any underlayer clearance, before normals.
-export function tailorPoncho(sex, part, g) {
+export function tailorPoncho(sex, part, g, joints) {
   if (part.key !== "Outerwear-Initial_010.0") return;
   const { POSITION: p, WEIGHTS_0: w, JOINTS_0: j } = g;
   if (p.length !== 1015 * 3) throw Error("Re-fit the updated plain poncho topology.");
@@ -68,8 +68,6 @@ export function tailorPoncho(sex, part, g) {
       w[4 * b + k] = w[4 * a + k];
     }
   }
-  const chest = sex === "F" ? 28 : 4,
-    arm = sex === "F" ? 76 : 149;
   for (const [a, b, x, y, z, upper, hips, humerus, radius] of panels[sex]) {
     for (let side = 0; side < 2; side++) {
       const v = side ? b : a,
@@ -78,10 +76,10 @@ export function tailorPoncho(sex, part, g) {
       p[i] += (side ? -x : x) * 1e-6;
       p[i + 1] += y * 1e-6;
       p[i + 2] += z * 1e-6;
-      j[k] = chest;
-      j[k + 1] = 1;
-      j[k + 2] = arm + side * 19;
-      j[k + 3] = j[k + 2] + 1;
+      j[k] = joints.chest;
+      j[k + 1] = joints.hips;
+      j[k + 2] = joints.arms[side];
+      j[k + 3] = joints.elbows[side];
       w[k] = upper * 1e-6;
       w[k + 1] = hips * 1e-6;
       w[k + 2] = humerus * 1e-6;

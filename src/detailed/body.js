@@ -1,9 +1,11 @@
 import { stream, syncBounds } from "../fit.js";
 import { cutName } from "../wardrobe.js";
 import { fitSkirts } from "../skirt-fit.js";
+import { fitSockToes } from "../atelier-sock-fit.js";
 import { adapt } from "./fit/fit.js";
 import { sculptor } from "./sculpt.js";
 import { buffers, rig } from "./rig.js";
+import { paintLandmarks } from "./skin/body.js";
 
 function attributes(model, q) {
   const a = {};
@@ -65,7 +67,7 @@ function coverage(triangles, { geom, parent }, grid) {
   return new geom.t.constructor(out);
 }
 
-export function fitBody(model, recipe, data, garments, wear) {
+export function fitBody(model, recipe, data, garments, wear, preserveFullBody = false) {
   const d = model.doc;
   const node = d.nodes.find((n) => n.name === "Body" && n.mesh != null);
   const mesh = d.meshes[node.mesh];
@@ -123,22 +125,40 @@ export function fitBody(model, recipe, data, garments, wear) {
       mesh: 1,
       row: rows.get(id),
       rigid: model.mounts?.[key],
+      sleeve: model.sleeveMaps?.get(q.material),
       attr: q.attributes.POSITION,
     });
     clothes.push(dst);
   }
   const bones = d.extensions.VRMC_vrm.humanoid.humanBones;
-  const hoodJoints = ["head", "neck", "upperChest"].map((name) =>
-    d.skins[node.skin].joints.indexOf(bones[name]?.node),
-  );
-  adapt({ ...recipe, grid }, { change, parts, shoes: wear?.Shoes, hoodJoints }, skin, clothes);
+  // Resolve the actual bind palette once. Hair and accessory joints may
+  // differ between rigs without shifting clothing onto unrelated bones.
+  const joint = (name) => {
+    const index = d.skins[node.skin].joints.indexOf(bones[name]?.node);
+    if (index < 0) throw Error("Missing fitted joint: " + name);
+    return index;
+  };
+  const hoodJoints = ["head", "neck", "upperChest"].map(joint);
+  const joints = {
+    hips: joint("hips"),
+    chest: joint("upperChest"),
+    thighs: ["leftUpperLeg", "rightUpperLeg"].map(joint),
+    knees: ["leftLowerLeg", "rightLowerLeg"].map(joint),
+    arms: ["leftUpperArm", "rightUpperArm"].map(joint),
+    elbows: ["leftLowerArm", "rightLowerArm"].map(joint),
+    bust: new Set(b.bones.flatMap((n, i) => /^J_Sec_[LR]_Bust[12]$/.test(n) ? [i] : [])),
+    extra: new Map(motion ? motion.extra.map((n, i) => [n, b.bones.length + i]) : []),
+    count: b.bones.length,
+  };
+  adapt({ ...recipe, grid, joints }, { change, parts, shoes: wear?.Shoes, hoodJoints }, skin, clothes);
   parts.forEach((part, i) => syncBounds(d.accessors[part.attr], clothes[i].POSITION));
   rig(model, node, b, motion, offsets, replace);
   for (const [key, id] of Object.entries(body.attributes)) if (skin[key]) replace(id, skin[key]);
   syncBounds(d.accessors[body.attributes.POSITION], skin.POSITION);
   commit();
+  fitSockToes(model, wear?.Shoes, sex === "M");
   // Use the fitted hip positions in the live refit and the saved model.
-  fitSkirts(model);
+  fitSkirts(model, { preserveFullBody });
   d.asset.extras = { ...d.asset.extras, mazatBuild: "AnimeDetailed" };
 }
 
@@ -165,5 +185,6 @@ export function paintSkin(recipe, ink) {
           data[off + c] = Math.min(255, Math.max(0, Math.round(data[off + c] + d * scale[c])));
       }
     }
+    paintLandmarks(data, width, height, recipe, ink, lights, shades);
   };
 }

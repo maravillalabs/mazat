@@ -45,7 +45,7 @@ function frame(scalp, hat) {
 // Press hair into the lining only near the crown. Below the band, let
 // bangs and tails ease back out to the authored silhouette. Work after
 // the hair sliders and before the Chibi transform, in the hat's frame.
-export function tuckHair(model, hat, comms, optics, raised) {
+export function tuckHair(model, hat, comms, optics, raised, fittedHood = false) {
   const { doc } = model;
   const { unit, y, z, tilt } = frame(bounds(model, /_HairBack_/), hat);
   const hair = doc.nodes.find((n) => n.name === "Hair" && n.mesh != null);
@@ -72,7 +72,8 @@ export function tuckHair(model, hat, comms, optics, raised) {
       if (hat === "shemagh") bottom = -136 - 120 * side;
       if (optics === "goggles" && !raised) bottom = min(bottom, -150);
       if (h < bottom) continue;
-      if (h > 45) h = 45 + 39 * Math.tanh((h - 45) / 39);
+      const start = fittedHood ? 39 : 45;
+      if (h > start) h = start + 39 * Math.tanh((h - start) / 39);
       // Leave the fringe free and compress just the strip under the headband.
       if (!enabled(hat) && comms === "headset") {
         const weight = min(1, max(0, (40 - abs(d + 9)) / 26));
@@ -80,7 +81,7 @@ export function tuckHair(model, hat, comms, optics, raised) {
         h -= weight * max(0, h - ceiling);
       }
       const t = max(0, min(1, (h - bottom) / 64));
-      const edge = Math.sqrt(1 - (max(h - 6, 0) / 95) ** 2);
+      const edge = Math.sqrt(1 - (max(h - 6, 0) / (fittedHood ? 87 : 95)) ** 2);
       const seal = earPads
         ? min(1, max(0, (0.91 - abs(Math.atan2(d, abs(x)))) / 0.43))
         : 0;

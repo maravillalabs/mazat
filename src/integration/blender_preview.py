@@ -61,7 +61,7 @@ def ps2(source, color_layer, light):
     skin = "_SKIN" in name
     hair = "_Hair" in name
     eye = "Eye" in name or "FaceBrow" in name
-    gold = "Mazat" in name or "Rose" in name
+    gold = "Mazat" in name and any(k in name.lower() for k in ("gold", "earrings", "cuffs", "piercings"))
     geom = node("NewGeometry", 0).outputs
     weight = .17 if eye else .67 if skin else .74 if hair else .83
     soft = vec(1, "MULTIPLY", geom["Normal"], (1-weight,)*3)

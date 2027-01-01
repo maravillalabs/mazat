@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { bell, bounds, stream, syncBounds } from "./fit.js";
+import { hairCollisionGroups } from "./detailed/hair/collisions.js";
 
 const mix = (a, b, t) => a + (b - a) * t;
 function smooth(x, a, b) {
@@ -84,13 +85,15 @@ export function proportions(model, values = {}) {
     }
     return [X, Y, Z];
   }
-  function body(x0, y0, z0, skin = false) {
+  function body(x0, y0, z0, skin = false, freeHem = false) {
     const x = x0 * s,
       y = y0 * s,
       z = z0 * s,
       ax = Math.abs(x);
     const arm = smooth(ax, 0.119, 0.244) * smooth(y, 0.98, 1.18);
-    const foot = 1 - smooth(y, 0.13, 0.265);
+    // Free trouser hems already clear the ankle. Carry a little of the
+    // wider shoe through the cloth without flaring the whole leg.
+    const foot = (1 - smooth(y, 0.13, 0.265)) * (freeHem ? 0.22 : 1);
     const waist = bell(y, 1.0, 0.153);
     const shoulder = bell(y, 1.234, 0.128);
     const forearm = Math.max(0, ax - 0.146);
@@ -189,8 +192,22 @@ function retarget(model, map) {
       if (shape[field]) shape[field] = shape[field].map((v) => v * k);
     if (shape.radius) shape.radius *= k;
   }
-  for (const group of spring?.springs ?? [])
+  // Head, shoulders and torso have different scale factors. A clear guide
+  // can now intersect a shoulder sphere in the exported rest pose.
+  let collisions;
+  for (const group of spring?.springs ?? []) {
     for (const j of group.joints) if (j.hitRadius) j.hitRadius *= scale(j.node);
+    if (!group.name?.startsWith("Mazat_Hair_") || !group.colliderGroups?.length)
+      continue;
+    collisions ??= hairCollisionGroups(spring, (node) => world[node]);
+    const tips = group.joints.slice(1).map(({ node }) =>
+      new Vector3().setFromMatrixPosition(world[node]),
+    );
+    const radius = Math.max(...group.joints.map((j) => j.hitRadius ?? 0));
+    const clear = collisions(tips, radius);
+    group.colliderGroups = group.colliderGroups.filter((i) => clear.includes(i));
+    if (!group.colliderGroups.length) delete group.colliderGroups;
+  }
   if (vrm.lookAt?.offsetFromHeadBone)
     vrm.lookAt.offsetFromHeadBone = vrm.lookAt.offsetFromHeadBone.map(
       (v) => v * map.headScale,
@@ -251,24 +268,32 @@ export function neckSeam(model) {
           v[1] < scalp.min[1] + 0.076 &&
           v[2] < 0.023
         )
-          list.push(v);
+          list.push({ position: p.attributes.POSITION, offset: i * 3, v });
       }
     }
   const pairs = [];
   for (const a of neck) {
     let best = 0.0038 ** 2,
       b;
-    for (const v of face) {
-      const d = (v[0] - a[0]) ** 2 + (v[1] - a[1]) ** 2 + (v[2] - a[2]) ** 2;
+    for (const point of face) {
+      const v = point.v;
+      const d = (v[0] - a.v[0]) ** 2 + (v[1] - a.v[1]) ** 2 + (v[2] - a.v[2]) ** 2;
       if (d < best) {
-        b = v;
+        b = point;
         best = d;
       }
     }
     if (b) pairs.push([a, b]);
   }
   return () => {
-    for (const [a, b] of pairs) a.set(b);
+    // Attaching the fitted cut can allocate a new binary. Resolve the
+    // original seam indices against the live mesh after the Chibi warp.
+    const views = new Map();
+    function current({ position, offset }) {
+      if (!views.has(position)) views.set(position, stream(model, position));
+      return views.get(position).subarray(offset, offset + 3);
+    }
+    for (const [a, b] of pairs) current(a).set(current(b));
   };
 }
 
@@ -316,11 +341,12 @@ export function chibi(model, values) {
         face =
           node.name === "Face" || !!doc.materials[p.material].extras?.beard;
       const cut = doc.materials[p.material].extras?.mazatFabric?.key;
+      const freeHem = cut === "Bottoms-Denim.0" || cut === "Bottoms-Wide.0" || cut === "Onepiece-Overalls.0";
       const watch = cut === "AccessoryArm-Orbit.0" && model.mounts?.[cut];
       if (watch) fitWatch(map, pos, watch);
       // The hood and cape share a material. Only
       // its rigid head-bound strips should scale with the larger skull.
-      const hood = cut === "Outerwear-Rain.0" || cut === "Outerwear-Ghillie.0";
+      const hood = ["Outerwear-Rain.0", "Outerwear-Ghillie.0", "Outerwear-Dusk.0", "Outerwear-Neko.0", "Outerwear-Harbor.0"].includes(cut);
       const hoodJoints = hood && stream(model, p.attributes.JOINTS_0);
       const headJoint = hood && doc.skins[node.skin].joints.indexOf(doc.extensions.VRMC_vrm.humanoid.humanBones.head.node);
       const targets = (p.targets ?? []).map((t) => stream(model, t.POSITION));
@@ -351,7 +377,7 @@ export function chibi(model, values) {
         } else {
           v = face || node.name === "Hair" || scalp.has(id)
             ? map.head(x, y, z, face)
-            : map.body(x, y, z, skin.has(id));
+            : map.body(x, y, z, skin.has(id), freeHem);
         }
         // Transform expression endpoints, including blinks and vowels,
         // instead of applying the old face deltas to the larger eyes.

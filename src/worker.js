@@ -1,15 +1,9 @@
-import { libraryUrl } from "./library-url.js";
+import { libraryBytes } from "./library-url.js";
 import { sculptSource } from "./sculpt.js";
 import { compose } from "./compose.js";
 import { PieceMeshError } from "./pieces.js";
 const cache = new Map();
-async function download(file, refresh) {
-  const response = await fetch(libraryUrl(file, "../library/"), {
-    cache: refresh ? "reload" : file.endsWith(".json") ? "no-cache" : "default",
-  });
-  if (!response.ok) throw Error("Missing local asset: " + file);
-  return new Uint8Array(await response.arrayBuffer());
-}
+const download = (file, refresh) => libraryBytes(file, "../library/", refresh);
 function load(file, refresh = false) {
   // loadGuide shares the current cut across edits. Let the browser cache
   // other cuts on disk instead of keeping a second library in worker RAM.

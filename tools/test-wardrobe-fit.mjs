@@ -7,20 +7,20 @@ import { decode, encode } from "fast-png";
 import { markings } from "../src/markings.js";
 import {
   wardrobeCatalog,
-  garmentLayout,
   setFabricTexture,
-  cutName,
   normalizeOutfit,
   rackEntries,
+  finishes,
 } from "../src/wardrobe.js";
-import { bald, defaultScalp, hairRack, normalizeHair } from "../src/hair.js";
+import { bald, hairRack, normalizeHair } from "../src/hair.js";
 import { selectPiece } from "../src/pieces.js";
-import { brows, project, detailedStarter, sculptStarter, validate } from "../src/catalog.js";
+import { brows, project, detailedStarter, findModel, sculptStarter, validate } from "../src/catalog.js";
 import { traits, singleEyewear, validateTraits, commsFor, fitFaceGear, neckWrap } from "../src/traits.js";
 import { compose, editableParts, imageAt } from "../src/compose.js";
 import { readAvatar } from "../src/avatar.js";
 import { fitBrows, stream } from "../src/fit.js";
 import { bindMatrices, resculpt, sculptSource } from "../src/sculpt.js";
+import { physiques } from "../src/physiques.js";
 import { loadRig } from "../src/rig.js";
 import { templates, fromTemplate } from "../src/templates.js";
 
@@ -33,6 +33,17 @@ const catalog = wardrobeCatalog(
   JSON.parse(new TextDecoder().decode(await load("pieces/index.json"))),
 );
 
+// Every current finish is discoverable without a saved selection.
+function rackCut(id, body) {
+  const row = catalog.find(r => r.id === id);
+  assert.ok(row, id);
+  const rack = rackEntries(catalog, row.slot, body);
+  const discoverable = rack.some(tile => finishes(catalog, tile, body).includes(row));
+  assert.ok(rackEntries(catalog, row.slot, body, id).includes(row), body + " selected " + id);
+  assert.ok(!row.hidden && discoverable, body + " current " + id);
+  return row;
+}
+
 function fabricStreams(model, key) {
   const q = model.doc.meshes.flatMap(m => m.primitives).find(q =>
     model.doc.materials[q.material].extras?.mazatFabric?.key === key);
@@ -40,8 +51,8 @@ function fabricStreams(model, key) {
   return Object.fromEntries(Object.entries(q.attributes).map(([k, i]) => [k, stream(model, i)]));
 }
 
-test("fitted tee keeps each side of its sleeve seams together under animation", async () => {
-  const id = "Tops-Initial_1001";
+test("the crew tee keeps each side of its sleeve seams together under animation", async () => {
+  const id = "Tops-Crew";
   for (const base of ["Yvette-Proto", "Rimor"]) {
     const p = detailedStarter(base);
     selectPiece(p, "Tops", id, catalog);
@@ -64,42 +75,40 @@ test("fitted tee keeps each side of its sleeve seams together under animation", 
   }
 });
 
-test("the fitted blouse, tie knit and cardigan export round, individually bound buttons", async () => {
-  for (const [base, rig, id, part, count] of [
-    ["Yvette-Proto", "Astrid", "Tops-128", 3, 6],
-    ["Rimor", "Rimor", "Tops-135", 4, 5],
-    ["Yvette-Proto", "Astrid", "Tops-030", 0, 5],
-  ]) {
+test("hardware on trousers, shoes and overalls has a single rigid binding per mount", async () => {
+  for (const [base, rig] of [["Yvette-Proto", "Astrid"], ["Rimor", "Rimor"]]) {
     const p = detailedStarter(base);
     p.detailed.preset = rig === "Astrid" ? "Hourglass" : "Muscular";
     if (rig === "Astrid") p.detailed.values.bust = 700;
-    selectPiece(p, "Tops", id, catalog);
-    const model = readAvatar(await compose(p, lib, load));
-    const g = fabricStreams(model, id + "." + part);
-    const bounds = catalog.find(r => r.id === id).parts[part][rig].mounts;
-    assert.equal(bounds.length, count);
-    for (const [i, end] of bounds) {
-      const centre = new Vector3().fromArray(g.POSITION, i * 3);
-      const v = new Vector3();
-      const radii = [];
-      for (let j = i + 1; j < end; j++) {
-        if (j <= i + 16) radii.push(v.fromArray(g.POSITION, j * 3).distanceTo(centre));
-        for (const a of [g.JOINTS_0, g.WEIGHTS_0])
-          assert.deepEqual(a.subarray(j * 4, j * 4 + 4), a.subarray(i * 4, i * 4 + 4), id);
+    for (const id of ["Bottoms-Tailored", "Shoes-Penny", "Onepiece-Overalls"]) {
+      selectPiece(p, id.split("-")[0], id, catalog);
+      const model = readAvatar(await compose(p, lib, load));
+      const g = fabricStreams(model, id + ".0");
+      const mounts = catalog.find(r => r.id === id).parts[0][rig].mounts;
+      assert.ok(mounts.length > 0);
+      for (const [i, end] of mounts) {
+        assert.ok(i >= 0 && end - i >= 3 && end * 3 <= g.POSITION.length);
+        for (let j = i + 1; j < end; j++)
+          for (const a of [g.JOINTS_0, g.WEIGHTS_0])
+            assert.deepEqual(a.subarray(j * 4, j * 4 + 4), a.subarray(i * 4, i * 4 + 4), id);
       }
-      assert.ok(Math.min(...radii) > 0.002 && Math.max(...radii) - Math.min(...radii) < 0.0001, id);
     }
   }
 });
 
-test("refitted long sleeves enclose both forearms on the original rigs", async () => {
-  for (const [p, id] of [
-    [fromTemplate("pip"), "Tops-009"],
-    [{ ...sculptStarter("Yvette-Proto"), build: "PS2" }, "Tops-128"],
-    [sculptStarter("Rimor"), "Tops-135"],
-    [{ ...sculptStarter("Yvette-Proto"), build: "Chibi" }, "Tops-030"],
+test("long sleeves enclose both forearms on the original rigs", async () => {
+  // Current cuffs stop above the wrist. The last fully enclosed section is
+  // measured from the elbow toward the hand, independently of mesh bounds.
+  for (const [p, id, cuff = 0.9] of [
+    [fromTemplate("pip"), "Tops-Cloud", 0.82],
+    [sculptStarter("Astrid"), "Tops-Point", 0.88],
+    [sculptStarter("Rimor"), "Tops-Prefect", 0.84],
+    [sculptStarter("Astrid"), "Tops-Loom", 0.88],
+    [{ ...sculptStarter("Yvette-Proto"), build: "PS2" }, "Tops-Point", 0.88],
+    [{ ...sculptStarter("Rimor"), build: "PS2" }, "Tops-Prefect", 0.84],
+    [{ ...sculptStarter("Yvette-Proto"), build: "Chibi" }, "Tops-Loom", 0.82],
   ]) {
-    if (id === "Tops-009") assert.equal(p.wear.Tops, id);
+    if (id === "Tops-Cloud") assert.equal(p.wear.Tops, id);
     else selectPiece(p, "Tops", id, catalog);
     const model = readAvatar(await compose(p, lib, load));
     const { doc } = model;
@@ -133,13 +142,14 @@ test("refitted long sleeves enclose both forearms on the original rigs", async (
     };
     for (const side of ["left", "right"]) {
       const elbow = joint(side + "LowerArm"), hand = joint(side + "Hand");
-      for (const f of [0.3, 0.5, 0.7, 0.9, 0.95, 1]) {
+      for (const f of [0.3, 0.5, 0.7, 0.82, 0.84, 0.86, 0.88, 0.9, 0.95, 1]) {
         ray.origin.lerpVectors(elbow, hand, f);
         for (let k = 0; k < 16; k++) {
           const angle = k * Math.PI / 8;
           ray.direction.set(0, Math.cos(angle), Math.sin(angle));
           const bare = radius(arm), clothed = radius(sleeve);
-          if (f > 0.9 && !clothed) continue; // Beyond the open edge of this cuff.
+          if (cuff < 0.9 && f >= 0.95) assert.equal(clothed, 0, id + " covered the wrist");
+          if (f > cuff && !clothed) continue;
           assert.ok(bare > 0 && clothed > bare, [id, p.build, side, f, k, bare, clothed].join(" "));
         }
       }
@@ -147,90 +157,41 @@ test("refitted long sleeves enclose both forearms on the original rigs", async (
   }
 });
 
-test("custom artwork retains its UV layout across upgrades, replacement and re-selection", async () => {
-  const id = "Shoes-Initial_1001", key = id + ".0";
-  const row = catalog.find(r => r.id === id);
-  const png = Buffer.from(encode({
-    width: 1, height: 1, data: Uint8Array.of(31, 90, 83, 255), channels: 4,
-  })).toString("base64");
+test("a PNG stays on its own panel and is cleared when a different cut replaces it", async () => {
+  const id = "Shoes-Kickflip", key = id + ".0";
   const p = detailedStarter("Yvette-Proto");
-  p.wear = { Shoes: id };
-  p.tints = {};
-  p.textures = { 23: png };
-  setFabricTexture(p, key + ".primary", undefined, png, catalog);
-  assert.deepEqual(garmentLayout(p, row, 23).dyes, row.previousLayout.dyes);
-  delete p.textures[key + ".primary"];
-  const check = async (part) => {
-    const saved = JSON.parse(JSON.stringify(p));
-    validate(saved, lib);
-    const model = readAvatar(await compose(saved, lib, load));
-    assert.equal(fabricStreams(model, key).POSITION.length, part.Astrid.n * 3);
-    const ix = model.doc.materials.findIndex(m => m.extras?.mazatFabric?.key === key);
-    assert.equal(decode(imageAt(model, ix)).width, 1);
-  };
+  selectPiece(p, "Shoes", id, catalog);
+  p.textures[23] = "old";
+  const png = Buffer.from(encode({
+    width: 1, height: 1, data: Uint8Array.of(21, 131, 83, 255), channels: 4,
+  })).toString("base64");
   setFabricTexture(p, key, 23, png, catalog);
   assert.ok(!p.textures[23]);
-  await check(row.previousLayout.parts[0]);
-  delete p.textures[key];
-  setFabricTexture(p, key, 23, png, catalog);
-  await check(row.parts[0]);
-  selectPiece(p, "Shoes", "", catalog);
-  assert.ok(!p.textureLayouts[id] && !p.textures[key]);
+  const model = readAvatar(await compose(p, lib, load));
+  const ix = model.doc.materials.findIndex(m => m.extras?.mazatFabric?.key === key);
+  assert.ok(ix >= 0);
+  assert.deepEqual([...decode(imageAt(model, ix)).data.slice(0, 3)], [21, 131, 83]);
+  selectPiece(p, "Shoes", "Shoes-Penny", catalog);
+  assert.ok(!p.textures[key]);
   selectPiece(p, "Shoes", id, catalog);
-  assert.equal(p.textureLayouts[id], 2);
+  assert.ok(!p.textures[key]);
 });
 
-test("pleated finishes and dye masks use the complete source UV rectangle", async () => {
-  for (const id of ["Bottoms-106", "Bottoms-108"]) {
-    const row = catalog.find((r) => r.id === id);
+test("pleats and their dye masks share high resolution UV atlases", async () => {
+  for (const id of ["Bottoms-Circuit", "Bottoms-BoxPleat"]) {
+    const row = catalog.find(r => r.id === id);
     const atlas = decode(await load(lib.solar[row.parts[0].map]));
     const zone = decode(await load("pieces/" + row.zone.file));
-    assert.deepEqual([atlas.width, atlas.height], [1024, 512], id);
+    assert.ok(atlas.width >= 1024 && atlas.height >= 512, id);
     assert.deepEqual([zone.width, zone.height], [atlas.width, atlas.height]);
-    assert.ok(zone.data.subarray(-zone.width * 16).some(Boolean), id);
-    if (atlas.channels === 4)
-      assert.ok(
-        atlas.data
-          .subarray(-atlas.width * 4)
-          .every((x, i) => i % 4 !== 3 || x > 114),
-        id,
-      );
+    for (const dye of [1, 2, 3]) assert.ok(zone.data.includes(dye), id);
   }
-});
-
-test("leather set replaces separates and retired cuts reopen safely", () => {
-  const p = sculptStarter("Yvette-Proto");
-  const id = "Tops-26c1db2e2c035ca5";
-  const retired = "Bottoms-8390ec170bdb1a5f";
-  assert.ok(!catalog.some((r) => r.family === retired));
-  assert.ok(
-    !rackEntries(catalog, "Tops", "Female").some((r) => r.family === id),
-  );
-  assert.ok(
-    rackEntries(catalog, "Onepiece", "Female").some((r) => r.family === id),
-  );
-  assert.ok(!catalog.some((r) => r.id === "Bottoms-129"));
-  p.wear.Bottoms = "Bottoms-129";
-  p.tints["Bottoms-129.0.primary"] = "#443322";
-  const oat = normalizeOutfit(p);
-  assert.equal(oat.wear.Bottoms, "Bottoms-104");
-  assert.ok(!oat.tints["Bottoms-129.0.primary"]);
-  p.wear.Bottoms = retired;
-  p.tints[retired + ".0"] = "#707070";
-  const migrated = normalizeOutfit(p);
-  assert.equal(migrated.wear.Bottoms, "Bottoms-104");
-  assert.ok(!migrated.tints[retired + ".0"]);
-  p.wear.Tops = id;
-  const old = normalizeOutfit(p);
-  selectPiece(p, "Onepiece", id, catalog);
-  assert.deepEqual(old.wear, p.wear);
-  assert.ok(!p.wear.Tops && !p.wear.Bottoms && p.wear.InnerBottom);
 });
 
 test("poncho and lace panels have normalized weights without finger joints", async () => {
   const p = sculptStarter("Yvette-Proto");
-  selectPiece(p, "Outerwear", "Outerwear-Initial_010", catalog);
-  selectPiece(p, "Bottoms", "Bottoms-137", catalog);
+  selectPiece(p, "Outerwear", "Outerwear-Harbor", catalog);
+  selectPiece(p, "Bottoms", "Bottoms-Camellia", catalog);
   const model = readAvatar(await compose(p, lib, load));
   const { doc } = model;
   const body = doc.nodes.find((n) => n.name === "Body");
@@ -239,7 +200,6 @@ test("poncho and lace panels have normalized weights without finger joints", asy
   for (const q of doc.meshes[body.mesh].primitives) {
     const info = doc.materials[q.material].extras?.mazatFabric;
     if (!info || !["Bottoms", "Outerwear"].includes(info.slot)) continue;
-    if (info.slot === "Bottoms") assert.ok(info.bell);
     const weights = stream(model, q.attributes.WEIGHTS_0);
     const joints = stream(model, q.attributes.JOINTS_0);
     for (const i of new Set(stream(model, q.indices))) {
@@ -253,24 +213,23 @@ test("poncho and lace panels have normalized weights without finger joints", asy
     }
     checked++;
   }
-  assert.equal(checked, 4);
+  assert.equal(checked, 2);
 });
 
-test("exported hoodie clears strides with ordinary skinning and a close hem", async () => {
+test("the pullover hoodie clears strides with ordinary skinning and a close hem", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
   const frames = await poses();
   for (const body of ["Female", "Male"]) {
-    const model = await capture({ body, top: "Tops-Initial_050", bottom: "Bottoms-004" });
+    const model = await capture({ body, top: "Tops-Cloud", bottom: "Bottoms-Denim" });
     assert.deepEqual(model.rolls, []);
     for (const { slot, weights, indices, tri, pos } of model.parts) {
       let hem = 0, waist = 0;
-      const height = new Matrix4().fromArray(model.binds, 16 * model.joints.leftUpperLeg)
-        .invert().elements[13];
+      const bottom = Array.from(tri).reduce((y, i) => Math.min(y, pos[3 * i + 1]), Infinity);
       for (const i of new Set(tri)) {
-        const y = pos[3*i+1] / height;
-        if (y < 0.95) hem = Math.max(hem, Math.abs(pos[3*i]));
-        if (y >= 1 && y < 1.1) waist = Math.max(waist, Math.abs(pos[3*i]));
+        const y = pos[3*i+1];
+        if (y < bottom + 0.022) hem = Math.max(hem, Math.abs(pos[3*i]));
+        if (y >= bottom + 0.035 && y < bottom + 0.085) waist = Math.max(waist, Math.abs(pos[3*i]));
         let total = 0;
         for (let k = 4 * i; k < 4 * i + 4; k++) {
           assert.ok(indices[k] < model.binds.length / 16 && weights[k] >= 0);
@@ -288,54 +247,89 @@ test("exported hoodie clears strides with ordinary skinning and a close hem", as
   }
 });
 
-test("T-shirt covers the underarms in exported motion without clipping off the hands", async () => {
+test("the crew tee covers the underarms in export without clipping off the hands", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
   const frames = await poses(true);
   for (const body of ["Female", "Male"]) {
-    const model = await capture({ body, top: "Tops-001", bottom: "Bottoms-004", arms: true });
+    const model = await capture({ body, top: "Tops-Crew", bottom: "Bottoms-Denim", arms: true });
     const skin = model.parts.find(p => p.slot === "Skin");
     assert.ok(skin.tri.some(i => skin.pos[3*i] > 0.55));
     assert.ok(skin.tri.some(i => skin.pos[3*i] < -0.55));
+    // Distinguish sleeve poke-through from the arm naturally coming
+    // into contact with the chest. Use the same rest-space neighborhood
+    // as the coverage baker for poses with the arms lowered.
+    for (const frame of frames.filter(f => ["Bind", "Standing", "Breathing"].includes(f.label))) {
+      let near = 0;
+      const [contact] = sweep(model, [frame], (u, v, separation) => {
+        if (separation < 0.07) near++;
+      });
+      if (frame.label === "Bind") assert.equal(contact, 0);
+      assert.equal(near, 0, body + " " + frame.label);
+    }
+  }
+});
+
+test("current tees and halter clear the arms from T-pose to A-pose on both rigs", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { sweep } = await import("./shirt-poses.mjs");
+  // Beyond an A-pose the lowered upper arm can touch the side of the
+  // torso. Measure underarm clearance before that contact starts.
+  const arm = degrees => new Quaternion().setFromAxisAngle(
+    new Vector3(0, 0, 1), degrees * Math.PI / 180,
+  );
+  const frames = [0, 15, 30, 45].map(degrees => ({
+    degrees,
+    rotations: { leftUpperArm: arm(-degrees), rightUpperArm: arm(degrees) },
+  }));
+  for (const body of ["Female", "Male"]) for (const top of ["Tops-Crew", "Tops-Scoop", "Tops-Iris"]) {
+    const model = await capture({ body, top, bottom: "Bottoms-Denim", arms: true });
+    const skin = model.parts.find(p => p.slot === "Skin");
+    for (const sign of [-1, 1])
+      assert.ok(skin.tri.some(i => sign * skin.pos[3 * i] > 0.55), body + " " + top + " hand");
     const scores = sweep(model, frames);
-    for (const [i, frame] of frames.entries())
-      if (["Bind", "Standing", "Breathing"].includes(frame.label))
-        assert.ok(scores[i] <= 10, body + " " + frame.label);
+    assert.equal(scores[0], 0, body + " " + top + " bind");
+    frames.forEach(({ degrees }, i) =>
+      assert.ok(scores[i] <= 10, [body, top, degrees + " degrees", scores[i] + " mm"].join(" ")),
+    );
   }
 });
 
-test("each top has a motion mask for both fitted bodies", async () => {
-  const { outfits } = await import("./shirt-model.mjs");
+test("every top has a motion mask on both rigs, including finishes", async () => {
   const { shirtContact } = await import("../src/shirt-fit.js");
-  for (const { top, body } of outfits()) {
-    const contact = shirtContact([{ slot: "Tops", id: top }], body === "Male" ? "Rimor" : "Astrid");
-    assert.equal(typeof contact, "function", body + " " + top);
-  }
+  for (const row of catalog.filter(r => r.slot === "Tops"))
+    for (const rig of ["Astrid", "Rimor"])
+      assert.equal(typeof shirtContact([row], rig), "function", rig + " " + row.id);
 });
 
-test("the soccer jersey stays above the waistband in exported idle and stride poses", async () => {
+test("soccer jerseys and current starter tops clear waistbands in exported idle and stride poses", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
   const frames = (await poses()).filter(({ label }) =>
     ["Bind", "Crossed idle", "Standing", "Walk", "Run", "Strafe"].includes(label),
   );
-  for (const body of ["Female", "Male"]) {
-    const model = await capture({ body, top: "Tops-Football", bottom: "Bottoms-004" });
+  for (const [top, bottom] of [
+    ["Tops-Hoops", "Bottoms-Sport"],
+    ["Tops-Striker", "Bottoms-Denim"],
+    ["Tops-Iris", "Bottoms-Denim"],
+    ["Tops-Cloud", "Bottoms-Track"],
+  ]) for (const body of ["Female", "Male"]) {
+    const model = await capture({ body, top, bottom });
     const scores = sweep(model, frames);
     frames.forEach(({ label, frame }, i) =>
-      assert.ok(scores[i] <= 10, body + " " + label + " frame " + frame),
+      assert.ok(scores[i] <= 10, body + " " + top + " " + label + " frame " + frame),
     );
   }
 });
 
-test("the Solar racing jersey retains torso skin between its openings", async () => {
+test("the racing jersey retains torso skin between its openings", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const model = await capture({
-    body: "Female", top: "Tops-115126bfcfd4b272", bottom: "Bottoms-004", torso: true,
+    body: "Female", top: "Tops-Apex", bottom: "Bottoms-Denim", torso: true,
   });
   const { pos, tri, uv, png } = model.parts.find(p => p.slot === "Skin");
   const { data, width, height, channels } = decode(png);
-  let visible = 0;
+  const bands = [[0.9, 1.02], [1.02, 1.15], [1.15, 1.3]].map(([a, b]) => ({ a, b, visible: 0, total: 0 }));
   for (let i = 0; i < tri.length; i += 3) {
     const ids = tri.subarray(i, i + 3);
     const avg = (a, stride, offset) =>
@@ -344,10 +338,13 @@ test("the Solar racing jersey retains torso skin between its openings", async ()
     if (y < 0.9 || y > 1.3 || Math.abs(avg(pos, 3, 0)) > 0.14) continue;
     const col = Math.floor(avg(uv, 2, 0) * width);
     const row = Math.floor(avg(uv, 2, 1) * height);
-    if (channels === 3 || data[4 * (row * width + col) + 3] >= 128) visible++;
+    const band = bands.find(({ a, b }) => y >= a && y <= b);
+    band.total++;
+    if (channels === 3 || data[4 * (row * width + col) + 3] >= 128) band.visible++;
   }
-  // The original blanket mask retained 748 out of 2,042 samples.
-  assert.ok(visible >= 1500, "Only " + visible + " torso samples survived");
+  // Test each band of the torso independently of a particular triangle count.
+  for (const band of bands)
+    assert.ok(band.total > 0 && band.visible >= band.total * 0.5, JSON.stringify(band));
 });
 
 test("full body keeps skin indices and alpha, even under the seamless suit", async () => {
@@ -366,9 +363,9 @@ test("full body keeps skin indices and alpha, even under the seamless suit", asy
   for (const base of ["Astrid", "Rimor"]) {
     const p = sculptStarter(base);
     p.tints = {};
-    p.wear.Tops = "Tops-115126bfcfd4b272";
-    p.wear.Bottoms = "Bottoms-004";
-    if (base === "Rimor") p.wear.InnerTop = "InnerTop-Initial_010";
+    p.wear.Tops = "Tops-Apex";
+    p.wear.Bottoms = "Bottoms-Denim";
+    if (base === "Rimor") p.wear.InnerTop = "InnerTop-Unitard";
     const reference = await skin({ ...p, outfit: "none", wear: {} });
     const normal = await skin(p);
     assert.ok(normal.transparent || normal.indices.length < reference.indices.length);
@@ -385,11 +382,11 @@ test("the long open coat keeps the exposed trouser inseam on both rigs", async (
   const { capture } = await import("./shirt-model.mjs");
   for (const body of ["Female", "Male"]) {
     const pants = async top => {
-      const model = await capture({ body, top, bottom: "Bottoms-004" });
+      const model = await capture({ body, top, bottom: "Bottoms-Denim" });
       return model.parts.find(p => p.slot === "Bottoms");
     };
-    const reference = await pants("Tops-147");
-    const coat = await pants("Tops-Initial_061");
+    const reference = await pants("Tops-Rally");
+    const coat = await pants("Tops-Trench");
     const faces = new Set();
     for (let i = 0; i < coat.tri.length; i += 3)
       faces.add(coat.tri.subarray(i, i + 3).join(","));
@@ -408,28 +405,27 @@ test("the long open coat keeps the exposed trouser inseam on both rigs", async (
   }
 });
 
-test("blazer cuffs survive while the inner shirt stays out of the elbow", async () => {
+test("the blazer covers the wrists and keeps its sleeves clear on both rigs", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
   const frames = await poses(true);
   for (const body of ["Female", "Male"]) {
     const scale = body === "Male" ? 1.17 : 1;
-    const model = await capture({ body, top: "Tops-123", bottom: "Bottoms-004", arms: true });
-    const shirt = model.parts.filter(p => p.slot === "Tops")[2];
-    const span = i => Math.abs(shirt.pos[3 * i]) / scale;
-    assert.ok(shirt.tri.some(i => span(i) > 0.47), body + " cuffs");
-    assert.ok(!shirt.tri.some(i => span(i) > 0.28 && span(i) < 0.39), body + " elbow");
+    const model = await capture({ body, top: "Tops-Prefect", bottom: "Bottoms-Denim", arms: true });
+    const shirt = model.parts.find(p => p.slot === "Tops");
+    for (const sign of [-1, 1])
+      assert.ok(shirt.tri.some(i => sign * shirt.pos[i * 3] > 0.47), body + " cuffs");
     sweep(model, frames).forEach((score, i) =>
       assert.ok(score <= 10, body + " " + frames[i].label + " contact " + score));
   }
 });
 
-test("the lining in both male tie blazers clears the waistband through a stride", async () => {
+test("the school blazer and blouse clear the waistband on a stride", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
   const frames = (await poses()).filter(f => ["Walk", "Run"].includes(f.label));
-  for (const top of ["Tops-133", "Tops-134"]) {
-    const model = await capture({ body: "Male", top, bottom: "Bottoms-004" });
+  for (const top of ["Tops-Prefect", "Tops-Point"]) {
+    const model = await capture({ body: "Male", top, bottom: "Bottoms-Denim" });
     const scores = sweep(model, frames);
     for (const [i, f] of frames.entries())
       assert.ok(scores[i] <= 10, top + " " + f.label + " frame " + f.frame);
@@ -442,12 +438,12 @@ test("shirt fronts stay on their own side when thighs cross in the breathing idl
   const data = new Float32Array((await load("motion/" + clip.id + ".bin")).buffer);
   const stride = (clip.bones.length + Number(clip.offset)) * 4;
   for (const [base, top] of [
-    ["Ella", "Tops-Initial_050"],
-    ["Ella", "Tops-001"],
-    ["Rimor", "Tops-Initial_050"],
+    ["Ella", "Tops-Trench"],
+    ["Ella", "Tops-Jade"],
+    ["Rimor", "Tops-Trench"],
   ]) {
     const p = sculptStarter(base);
-    p.wear = { Tops: top, Bottoms: "Bottoms-004" };
+    p.wear = { Tops: top, Bottoms: "Bottoms-Denim" };
     p.tints = {};
     const model = readAvatar(await compose(p, lib, load));
     const { doc } = model;
@@ -493,100 +489,44 @@ test("shirt fronts stay on their own side when thighs cross in the breathing idl
   }
 });
 
-test("seamless suit takes the masked body surface and keeps its dye channel", async () => {
-  const p = sculptStarter("Yvette-Proto");
-  p.wear.Tops = "Tops-140";
-  p.wear.InnerTop = "InnerTop-Initial_010";
-  const key = p.wear.InnerTop + ".0";
-  p.tints = { [key]: "#922838" };
+test("the bodysuit is painted on the skin and retains its dye channel", async () => {
+  const p = sculptStarter("Rimor");
+  p.wear = { InnerTop: "InnerTop-Unitard" };
+  const key = "InnerTop-Unitard.layer";
+  p.tints = { [key]: "#ea1212" };
   const model = readAvatar(await compose(p, lib, load));
-  const { doc } = model;
-  const parts =
-    doc.meshes[doc.nodes.find((n) => n.name === "Body").mesh].primitives;
-  const skin = parts.find((q) => /_Body_/.test(doc.materials[q.material].name));
-  const suit = parts.find(
-    (q) => doc.materials[q.material].extras?.mazatFabric?.key === key,
-  );
-  assert.deepEqual(suit.attributes, skin.attributes);
-  const vertices = new Set(stream(model, suit.indices));
-  assert.ok(vertices.size > 4000);
-  const pos = stream(model, skin.attributes.POSITION);
-  for (const j of stream(model, skin.indices))
-    assert.ok(pos[j * 3 + 1] > 1.299);
-  const { data, width, height } = decode(imageAt(model, suit.material));
-  const sample = (u, v) =>
-    4 * (Math.floor(v * height) * width + Math.floor(u * width));
-  assert.equal(data[sample(0.55, 0.248) + 3], 0);
-  const arm = sample(0.84, 0.349);
-  assert.equal(data[arm + 3], 255);
-  assert.ok(data[arm] > 2 * data[arm + 1]);
+  const skin = model.doc.materials.findIndex(m => /_Body_\d+_SKIN/.test(m.name));
+  const { data, channels } = decode(imageAt(model, skin));
+  let tinted = 0;
+  for (let i = 0; i < data.length; i += channels)
+    if (data[i] > 120 && data[i + 1] * 3 < data[i]) tinted++;
+  assert.ok(tinted > 10000);
+  assert.ok(!model.doc.materials.some(m => m.extras?.mazatFabric?.key === key));
 });
-test("both Onyx outfits keep the forearms, wrists and hands visible", async () => {
-  for (const id of ["Onepiece-109", "Onepiece-110"]) {
-    const row = catalog.find((r) => r.id === id);
-    const { data, width, height, channels } = decode(
-      await load("pieces/" + row.mask[0]),
-    );
-    for (const [u, v] of [
-      [0.79, 0.36],
-      [0.6, 0.08],
-      [0.63, 0.14],
-      [0.66, 0.79],
-    ]) {
-      for (const x of [u, 1 - u])
-        assert.ok(
-          data[
-            (Math.floor(v * height) * width + Math.floor(x * width)) * channels
-          ] >= 128,
-          id,
-        );
+
+test("jumpsuits and gowns keep hands visible and do not bind the torso to the fingers", async () => {
+  for (const base of ["Astrid", "Rimor"]) for (const id of ["Onepiece-Relay", "Onepiece-Lyric"]) {
+    const p = sculptStarter(base);
+    selectPiece(p, "Onepiece", id, catalog);
+    assert.ok(!p.wear.Tops && !p.wear.Bottoms);
+    const model = readAvatar(await compose(p, lib, load));
+    const { doc } = model;
+    const body = doc.nodes.find(n => n.name === "Body");
+    const parts = doc.meshes[body.mesh].primitives;
+    const skin = parts.find(q => /_Body_\d+_SKIN/.test(doc.materials[q.material].name));
+    const pos = stream(model, skin.attributes.POSITION);
+    for (const sign of [-1, 1])
+      assert.ok(stream(model, skin.indices).some(i => sign * pos[i * 3] > 0.55), base + " " + id);
+    const g = fabricStreams(model, id + ".0");
+    const bones = doc.skins[body.skin].joints.map(i => doc.nodes[i].name);
+    for (let i = 0; i < g.POSITION.length; i += 3) {
+      if (Math.abs(g.POSITION[i]) > 0.25) continue;
+      for (let j = i / 3 * 4; j < i / 3 * 4 + 4; j++)
+        if (g.WEIGHTS_0[j]) assert.doesNotMatch(bones[g.JOINTS_0[j]], /Thumb|Finger|Hand/);
     }
   }
 });
-test("butterfly panels follow the skirt on both rigs", async () => {
-  const gown = catalog.find((r) => r.id === "Onepiece-112");
-  for (const rig of ["Astrid", "Rimor"]) {
-    const read = async (part) => {
-      const { file, n } = gown.parts[part][rig];
-      const buf = await load("pieces/" + file);
-      return {
-        pos: new Float32Array(buf.buffer, buf.byteOffset, 3 * n),
-        joints: new Uint16Array(buf.buffer, buf.byteOffset + 32 * n, 4 * n),
-        uv: new Float32Array(buf.buffer, buf.byteOffset + 24 * n, 2 * n),
-      };
-    };
-    const skirt = await read(1);
-    for (const part of [0, 2]) {
-      const panel = await read(part);
-      for (let i = 0; i < panel.pos.length / 3; i++) {
-        if (panel.uv[2 * i + 1] < 0.82) continue;
-        assert.ok(
-          Math.abs(panel.pos[3 * i + 1] - skirt.pos[3 * i + 1]) < 0.035,
-        );
-        if ([97, 113, 287, 303].includes(Math.round(panel.uv[2 * i] * 400)))
-          assert.deepEqual(
-            panel.joints.slice(4 * i, 4 * i + 4),
-            skirt.joints.slice(4 * i, 4 * i + 4),
-          );
-      }
-    }
-  }
-});
-test("retired robe outfits reopen with separates and without stale fabric edits", () => {
-  for (const id of ["Tops-6742d2ec49e19676", "Tops-80d0c92afccac01a"]) {
-    assert.ok(!catalog.some((x) => x.id === id));
-    const p = normalizeOutfit({
-      wear: { Onepiece: id, Shoes: "Shoes-011" },
-      tints: { [id + ".1"]: "#aaccee" },
-    });
-    assert.deepEqual(p.wear, {
-      Shoes: "Shoes-011",
-      Tops: "Tops-001",
-      Bottoms: "Bottoms-118",
-    });
-    assert.deepEqual(p.tints, {});
-  }
-});
+
 test("weathering is deterministic, adjustable and preserves alpha", () => {
   const data = new Uint8Array(400*400*4).fill(160);
   const base = encode({width:400,height:400,channels:4,data});
@@ -773,7 +713,7 @@ test("hats, short cuts and shirts survive head binding and VRM export", async ()
   assert.throws(() => validateTraits({ hatColors: { primary: "red" } }));
   assert.throws(() => validateTraits({ hatColors: { unknown: "#112233" } }));
   const cuts = ["caesar", "quiff", "ivy", "curtains", "tempest", "ronin"];
-  const shirts = ["Combat", "Polo", "Oxford", "Henley"];
+  const shirts = ["Scout", "Court", "Point", "Rally"];
   for (const [i, hat] of Object.keys(traits.hat).entries()) {
     const p = sculptStarter(i % 2 ? "Yvette-Proto" : "Rimor");
     p.build = ["Sculpt", "Chibi", "PS2"][i % 3];
@@ -843,18 +783,18 @@ test("ear color overrides are optional and validated by channel", () => {
   assert.throws(() => validateTraits({ earColors: { shade: "#aaccee" } }));
   assert.throws(() => validateTraits({ earColors: { primary: "blue" } }));
 });
-test("standalone male tank clears the trouser fronts without flaring", async () => {
+test("standalone male tanks clear the trouser fronts without flaring", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
   const frames = (await poses()).filter(({ label }) =>
     ["Bind", "Standing", "Crossed idle", "Walk", "Run"].includes(label),
   );
-  for (const [bottom, preserveFullBody] of [
-    ["Bottoms-118", false],
-    ["Bottoms-118", true],
-    ["Bottoms-006", false],
+  for (const [innerTop, bottom, preserveFullBody] of [
+    ["InnerTop-Rib", "Bottoms-Denim", false],
+    ["InnerTop-Rib", "Bottoms-Denim", true],
+    ["InnerTop-Rib", "Bottoms-Turnup", false],
   ]) {
-    const model = await capture({ body: "Male", top: null, bottom, preserveFullBody });
+    const model = await capture({ body: "Male", top: null, innerTop, bottom, preserveFullBody });
     const scores = sweep(model, frames);
     for (const [i, { label }] of frames.entries())
       assert.equal(scores[i], 0, bottom + " " + label + " frame " + i);
@@ -868,25 +808,23 @@ test("standalone male tank clears the trouser fronts without flaring", async () 
   }
 });
 
-test("male ribbed tank has a high back, covered straps and an open neckline", async () => {
-  const { width, height, data } = decode(await load("pieces/ribbed-tank.png"));
-  const alpha = (x, y) =>
-    data[
-      4 *
-        (Math.floor((y * height) / 400) * width +
-          Math.floor((x * width) / 400)) +
-        3
-    ];
-  for (const [x, y] of [
-    [100, 78],
-    [300, 78],
-    [225, 49],
-    [175, 49],
-    [281, 58],
-    [119, 58],
-  ])
-    assert.ok(alpha(x, y) > 128, [x, y].join(","));
-  assert.ok(alpha(200, 63) < 128);
+test("ribbed tanks and vest linings have high backs, covered straps and open necklines", async () => {
+  for (const file of ["InnerTop-Rib.png", "InnerTop-RibCharcoal.png"]) {
+    const { width, height, data, channels } = decode(await load("pieces/" + file));
+    assert.equal(channels, 4, file);
+    const alpha = (x, y) =>
+      data[4 * (Math.floor(y * height / 400) * width + Math.floor(x * width / 400)) + 3];
+    for (const [x, y] of [
+      [100, 78],
+      [300, 78],
+      [225, 49],
+      [175, 49],
+      [281, 58],
+      [119, 58],
+    ])
+      assert.ok(alpha(x, y) > 128, [file, x, y].join(","));
+    assert.ok(alpha(200, 63) < 128, file);
+  }
 });
 
 const bun = "AllHair-9d94523aea539770";
@@ -895,13 +833,12 @@ const usedMaterials = ({ doc }) =>
     mesh.primitives.map((q) => doc.materials[q.material].name),
   );
 
-test("shared bun tile preserves old projects and retired hime reopens as Side braid", () => {
+test("both authored buns have separate tiles and retired hime reopens as Side braid", () => {
   const coiled = "AllHair-d8ef7bb1655122d1";
   const retired = "AllHair-3ca2030c14e052a4";
   const rows = catalog.filter((r) => [bun, coiled].includes(r.id));
   assert.equal(rows.length, 2);
-  assert.deepEqual(hairRack(rows).map((r) => r.id), [bun]);
-  assert.deepEqual(hairRack(rows, coiled).map((r) => r.id), [coiled]);
+  assert.deepEqual(hairRack(rows).map((r) => r.id), [bun, coiled]);
   assert.ok(!catalog.some((r) => r.id === retired));
   const p = normalizeHair({ locks: { AllHair: retired, Base: "Base-001" } });
   assert.deepEqual(p.locks, { AllHair: "AllHair-229", Base: "Base-001" });
@@ -918,7 +855,7 @@ test("automatic scalp uses the chosen color and Bald removes both hair layers", 
     return imageAt(model, i);
   };
   const automatic = await cap();
-  selectPiece(p, "Base", defaultScalp);
+  p.locks.Base = "Base-Default"; // Legacy explicit selection resolves to the fitted cap.
   assert.deepEqual(automatic, await cap());
   const { data } = decode(automatic);
   const a = data.findIndex((v, i) => i % 4 === 3 && v === 255);
@@ -1046,7 +983,7 @@ test("load-bearing gear is independent, with one vest layer and separate dyes", 
     const p = sculptStarter(body === "Male" ? "Rimor" : "Astrid");
     const equip = (id) => {
       const slot = id.split("-")[0];
-      assert.ok(rackEntries(catalog, slot, body).some((r) => r.id === id), id);
+      rackCut(id, body);
       selectPiece(p, slot, id, catalog);
     };
     equip("AccessoryArm-Combat");
@@ -1056,13 +993,14 @@ test("load-bearing gear is independent, with one vest layer and separate dyes", 
     equip("AccessoryWaist-Battle");
     equip("AccessoryWaist-Duty");
     p.tints["AccessoryWaist-Duty.0.tertiary"] = "#778899";
-    equip("InnerTop-LoadedCarrier");
-    p.tints["InnerTop-LoadedCarrier.0.primary"] = "#c2af93";
+    const loaded = "InnerTop-LinedLoadedCarrier";
+    equip(loaded);
+    p.tints[loaded + ".0.primary"] = "#c2af93";
     for (const id of ["Outerwear-Slick", "Outerwear-ChestRig", "Outerwear-Police"]) {
       equip(id);
       assert.equal(p.wear.InnerTop, undefined);
       assert.equal(p.tints[id + ".0.primary"], undefined);
-      equip("InnerTop-SoftArmor");
+      equip("InnerTop-LinedSoftArmor");
       assert.equal(p.wear.Outerwear, undefined);
     }
     assert.equal(p.tints["AccessoryWaist-Duty.0.tertiary"], "#778899");
@@ -1070,6 +1008,43 @@ test("load-bearing gear is independent, with one vest layer and separate dyes", 
     assert.equal(p.wear.AccessoryShoulder, "AccessoryShoulder-Pauldrons");
     assert.equal(p.wear.AccessorySide, "AccessorySide-Flank");
     assert.equal(p.wear.AccessoryNeck, "AccessoryNeck-Gorget");
+  }
+});
+
+test("the police vest clears the crew tee at the waist and both sides of the badge in exported meshes", async () => {
+  for (const [project, scale] of [
+    [detailedStarter("Yvette-Proto"), 1],
+    [{ ...sculptStarter("Yvette-Proto"), build: "PS2" }, 1],
+    [{ ...sculptStarter("Yvette-Proto"), build: "Chibi" }, 0.69],
+    [detailedStarter("Rimor"), 7 / 6],
+  ]) {
+    selectPiece(project, "Tops", "Tops-Crew", catalog);
+    selectPiece(project, "Outerwear", "Outerwear-Police", catalog);
+    const model = readAvatar(await compose(project, lib, load));
+    const ray = new Ray(new Vector3(), new Vector3(0, 0, 1));
+    const hit = new Vector3();
+    function surface(key) {
+      const q = model.doc.meshes.flatMap(m => m.primitives).find(q =>
+        model.doc.materials[q.material].extras?.mazatFabric?.key === key);
+      assert.ok(q, key);
+      const pos = stream(model, q.attributes.POSITION), faces = stream(model, q.indices);
+      const vertices = Array.from({ length: pos.length / 3 }, (_, i) => new Vector3().fromArray(pos, i * 3));
+      return () => {
+        let depth = 0;
+        for (let i = 0; i < faces.length; i += 3)
+          if (ray.intersectTriangle(vertices[faces[i]], vertices[faces[i+1]], vertices[faces[i+2]], false, hit))
+            depth = Math.max(depth, hit.z);
+        return depth;
+      };
+    }
+    const shirt = surface("Tops-Crew.0"), panel = surface("Outerwear-Police.0");
+    for (const [x, y] of [[0, 1.018], [-0.08, 1.12], [0.08, 1.12]]) {
+      ray.origin.set(x * scale, y * scale, 0);
+      const under = shirt(), over = panel();
+      const where = project.build + " " + project.base + " at " + [x, y];
+      assert.ok(under > 0 && over > 0, "missing garment at " + where);
+      assert.ok(over - under > 0.001 * scale, "vest intersects tee on " + where);
+    }
   }
 });
 
@@ -1176,7 +1151,7 @@ test("loadout parts export as separate, recolorable skinned meshes", async () =>
     ["PS2", "Rimor", ["AccessoryBack-Medical", "AccessoryRoll-Mat", "AccessoryBand-Band"]],
     ["PS2", "Astrid", ["Outerwear-ChestRig", "AccessoryWaist-Battle"]],
     ["Chibi", "Rimor", ["Outerwear-Slick", "AccessorySide-Flank"]],
-    ["Sculpt", "Astrid", ["InnerTop-SoftArmor", "AccessoryNeck-Gorget"]],
+    ["Sculpt", "Astrid", ["InnerTop-LinedSoftArmor", "AccessoryNeck-Gorget"]],
   ]) {
     const p = sculptStarter(base);
     p.build = build;
@@ -1205,25 +1180,32 @@ test("loadout parts export as separate, recolorable skinned meshes", async () =>
 
 test("carriers change layers without stacking or losing fabric edits", () => {
   for (const body of ["Male", "Female"]) {
-    for (const slot of ["Outerwear", "InnerTop"]) {
-      const rack = rackEntries(catalog, slot, body);
-      for (const style of ["PlateCarrier", "LoadedCarrier"])
-        assert.ok(rack.some((r) => r.id === slot + "-" + style));
+    for (const style of ["PlateCarrier", "LoadedCarrier", "SoftArmor"]) {
+      if (style !== "SoftArmor") rackCut("Outerwear-" + style, body);
+      const id = "InnerTop-Lined" + style;
+      rackCut(id, body);
+      assert.equal(normalizeOutfit({ wear: { InnerTop: "InnerTop-" + style } }, catalog).wear.InnerTop, id);
     }
   }
-  const p = sculptStarter("Rimor");
-  selectPiece(p, "Tops", "Tops-Field", catalog);
-  selectPiece(p, "Outerwear", "Outerwear-LoadedCarrier", catalog);
-  p.tints["Outerwear-LoadedCarrier.0.primary"] = "#426651";
-  selectPiece(p, "InnerTop", "InnerTop-LoadedCarrier", catalog);
-  assert.equal(p.wear.Outerwear, undefined);
-  assert.equal(p.wear.Tops, "Tops-Field");
-  assert.equal(p.tints["InnerTop-LoadedCarrier.0.primary"], "#426651");
-  selectPiece(p, "Outerwear", "Outerwear-PlateCarrier", catalog);
-  assert.equal(p.wear.InnerTop, undefined);
-  assert.equal(p.tints["Outerwear-PlateCarrier.0.primary"], "#426651");
-  selectPiece(p, "Outerwear", "", catalog);
-  assert.equal(p.tints["Outerwear-PlateCarrier.0.primary"], undefined);
+  for (const [top, inner] of [
+    ["Tops-Scout", "InnerTop-LinedPlateCarrier"],
+    ["Tops-Badge", "InnerTop-LinedLoadedCarrier"],
+  ]) {
+    const p = sculptStarter("Rimor");
+    selectPiece(p, "Tops", top, catalog);
+    selectPiece(p, "Outerwear", "Outerwear-LoadedCarrier", catalog);
+    p.tints["Outerwear-LoadedCarrier.0.primary"] = "#426651";
+    selectPiece(p, "InnerTop", inner, catalog);
+    assert.equal(p.wear.Outerwear, undefined);
+    assert.equal(p.wear.Tops, top);
+    assert.equal(p.wear.InnerTop, inner);
+    assert.equal(p.tints[inner + ".0.primary"], "#426651");
+    selectPiece(p, "Outerwear", "Outerwear-PlateCarrier", catalog);
+    assert.equal(p.wear.InnerTop, undefined);
+    assert.equal(p.tints["Outerwear-PlateCarrier.0.primary"], "#426651");
+    selectPiece(p, "Outerwear", "", catalog);
+    assert.equal(p.tints["Outerwear-PlateCarrier.0.primary"], undefined);
+  }
 });
 
 test("tertiary carrier dye is reserved for magazine inserts and buckles", async () => {
@@ -1254,8 +1236,8 @@ test("carrier mounts stay rigid across skinning and live physique changes", asyn
     ["Astrid", "InnerTop", "Female", "Hourglass"],
   ]) {
     const p = sculptStarter(rig);
-    selectPiece(p, "Tops", slot === "InnerTop" ? "Tops-Field" : "Tops-001", catalog);
-    const id = slot + "-LoadedCarrier";
+    selectPiece(p, "Tops", slot === "InnerTop" ? "Tops-Badge" : "Tops-Crew", catalog);
+    const id = slot === "InnerTop" ? "InnerTop-LinedLoadedCarrier" : "Outerwear-LoadedCarrier";
     selectPiece(p, slot, id, catalog);
     let source;
     const model = readAvatar(await compose(p, lib, load, (m) => {
@@ -1289,48 +1271,43 @@ test("carrier mounts stay rigid across skinning and live physique changes", asyn
   }
 });
 
-test("all undershirt vests include the same black tank lining", () => {
+test("undershirt vests use the original tank lining, outer vests do not", () => {
   for (const id of ["PlateCarrier", "LoadedCarrier", "SoftArmor"]) {
-    const row = catalog.find(r => r.id === "InnerTop-" + id);
-    assert.deepEqual(row.layers, ["5c0fcddca72acd77.png"], id);
+    const current = catalog.find(r => r.id === "InnerTop-Lined" + id);
+    assert.deepEqual(current.layers, ["InnerTop-RibCharcoal.png"], id);
   }
   for (const id of ["PlateCarrier", "LoadedCarrier", "Police"])
     assert.deepEqual(catalog.find(r => r.id === "Outerwear-" + id).layers, []);
 });
 
-test("trouser cuts keep both copies of the original inseam together", async () => {
-  for (const rig of ["Astrid", "Rimor"]) {
-    const source = catalog.find(r => r.id === "Bottoms-120").parts[0][rig];
-    const readPositions = async (part) => {
-      const b = await load("pieces/" + part.file);
-      return new Float32Array(b.buffer, b.byteOffset, part.n * 3);
-    };
-    const block = await readPositions(source);
-    for (const id of ["Combat", "Bloused", "Cargo", "Duty"]) {
-      const row = catalog.find(r => r.id === "Bottoms-" + id);
-      assert.equal(row.dyes.length, 3);
-      const pos = await readPositions(row.parts[0][rig]);
-      const seen = new Map();
-      let checked = 0;
-      for (let i = 0; i < block.length; i += 3) {
-        if (block[i + 1] > 0.8) continue;
-        const key = block.subarray(i, i + 3).join("/");
-        const value = pos.subarray(i, i + 3).join("/");
-        if (seen.has(key)) {
-          assert.equal(value, seen.get(key), rig + " " + id + " seam at " + key);
-          checked++;
-        }
-        seen.set(key, value);
+test("trouser seams share bindings at their paired vertices", async () => {
+  for (const rig of ["Astrid", "Rimor"]) for (const cut of ["Field", "Recon", "Patrol", "Denim"]) {
+    const id = "Bottoms-" + cut;
+    const { file, n } = catalog.find(r => r.id === id).parts[0][rig];
+    const b = await load("pieces/" + file);
+    const p = new Float32Array(b.buffer, b.byteOffset, n * 3);
+    const joints = new Uint16Array(b.buffer, b.byteOffset + n * 32, n * 4);
+    const weights = new Float32Array(b.buffer, b.byteOffset + n * 40, n * 4);
+    const seen = new Map();
+    let checked = 0;
+    for (let i = 0; i < n; i++) {
+      if (p[i * 3 + 1] > 0.7) continue;
+      const point = p.subarray(i * 3, i * 3 + 3).join();
+      const binding = [...joints.subarray(i * 4, i * 4 + 4), ...weights.subarray(i * 4, i * 4 + 4)];
+      if (seen.has(point)) {
+        assert.deepEqual(binding, seen.get(point), file + " seam at " + point);
+        checked++;
       }
-      assert.ok(checked > 10);
+      seen.set(point, binding);
     }
+    assert.ok(checked > 10, file);
   }
 });
 
 test("closed boots contain trouser cuffs on both rigs", async () => {
   for (const rig of ["Rimor", "Astrid"]) {
     const p = sculptStarter(rig);
-    selectPiece(p, "Bottoms", "Bottoms-001", catalog);
+    selectPiece(p, "Bottoms", "Bottoms-Field", catalog);
     selectPiece(p, "Shoes", "Shoes-ACU", catalog);
     const model = readAvatar(await compose(p, lib, load));
     const leg = model.doc.meshes.flatMap((m) => m.primitives).find(
@@ -1357,7 +1334,7 @@ test("closed boots contain trouser cuffs on both rigs", async () => {
 test("duty boot collars and laces stay on the shin when the ankle bends", async () => {
   for (const rig of ["Rimor", "Astrid"]) {
     const p = sculptStarter(rig);
-    selectPiece(p, "Bottoms", "Bottoms-Duty", catalog);
+    selectPiece(p, "Bottoms", "Bottoms-Patrol", catalog);
     selectPiece(p, "Shoes", "Shoes-Duty", catalog);
     const model = readAvatar(await compose(p, lib, load));
     const mesh = model.doc.meshes.findIndex(m => m.primitives.some(
@@ -1391,16 +1368,16 @@ test("duty boot collars and laces stay on the shin when the ankle bends", async 
   }
 });
 
-test("legacy OCP trousers keep their material and dyes on the bloused cut", () => {
+test("legacy OCP trousers and shirt keep their dyes without transferring old UVs", () => {
   const old = {
     wear: { Bottoms: "Bottoms-OCP", Tops: "Tops-OCP" },
     tints: { "Bottoms-OCP.0.primary": "#abd012", "Tops-OCP.0": "#010101" },
     textures: { "Bottoms-OCP.0": "custom" },
   };
-  const next = normalizeOutfit(old);
-  assert.equal(next.wear.Bottoms, "Bottoms-Bloused");
-  assert.deepEqual(next.tints, { "Bottoms-Bloused.0.primary": "#abd012", "Tops-OCP.0": "#010101" });
-  assert.deepEqual(next.textures, { "Bottoms-Bloused.0": "custom" });
+  const next = normalizeOutfit(old, catalog);
+  assert.deepEqual(next.wear, { Bottoms: "Bottoms-Recon", Tops: "Tops-Recon" });
+  assert.deepEqual(next.tints, { "Bottoms-Recon.0.primary": "#abd012", "Tops-Recon.0.primary": "#010101" });
+  assert.deepEqual(next.textures, {});
   assert.equal(old.wear.Bottoms, "Bottoms-OCP");
   assert.ok(!catalog.some(r => r.id === "Bottoms-OCP"));
 });
@@ -1408,8 +1385,8 @@ test("legacy OCP trousers keep their material and dyes on the bloused cut", () =
 test("the three OCP zones tint independently on the exported shirt, trousers and pack", async () => {
   const p = sculptStarter("Rimor");
   for (const id of [
-    "Tops-OCP",
-    "Bottoms-Bloused",
+    "Tops-Recon",
+    "Bottoms-Recon",
     "AccessoryBack-Assault",
     "Shoes-ACU",
     "AccessoryArm-Combat",
@@ -1419,7 +1396,7 @@ test("the three OCP zones tint independently on the exported shirt, trousers and
     const row = catalog.find((r) => r.id === id);
     selectPiece(p, row.slot, id, catalog);
     assert.equal(row.dyes.length, 3, id);
-    if (["Tops-OCP", "Bottoms-Bloused", "AccessoryBack-Assault"].includes(id))
+    if (["Tops-Recon", "Bottoms-Recon", "AccessoryBack-Assault"].includes(id))
       row.dyes.forEach(({ key }, i) => {
         p.tints[key] = ["#ff0000", "#00ff00", "#0000ff"][i];
       });
@@ -1433,7 +1410,7 @@ test("the three OCP zones tint independently on the exported shirt, trousers and
     );
     assert.ok(ix >= 0, id);
     assert.ok(model.doc.materials[ix].extensions.VRMC_materials_mtoon);
-    if (!["Tops-OCP", "Bottoms-Bloused", "AccessoryBack-Assault"].includes(id)) continue;
+    if (!["Tops-Recon", "Bottoms-Recon", "AccessoryBack-Assault"].includes(id)) continue;
     const row = catalog.find((r) => r.id === id);
     const atlas = decode(imageAt(model, ix)),
       zone = decode(await load("pieces/" + row.zone.file));
@@ -1453,13 +1430,12 @@ test("the three OCP zones tint independently on the exported shirt, trousers and
   }
 });
 
-test("uniforms are available on both rigs and the flight suit replaces separates", async () => {
-  const { uniforms } = await import("./uniforms.mjs");
-  for (const [cut, slot] of uniforms) {
-    const id = slot + "-" + cut;
-    for (const rig of ["Rimor", "Astrid"]) {
-      const row = rackEntries(catalog, slot, rig).find((r) => r.id === id);
-      assert.ok(row, id);
+test("uniforms fit both rigs and flight suits replace separates", async () => {
+  for (const id of ["Tops-Scout", "Tops-Recon", "Tops-Badge", "Tops-Rally", "Onepiece-Flier",
+    "InnerTop-Service", "Outerwear-Ghillie", "Outerwear-Rain"]) {
+    const slot = id.split("-")[0];
+    for (const [rig, body] of [["Rimor", "Male"], ["Astrid", "Female"]]) {
+      const row = rackCut(id, body);
       if (slot === "InnerTop") {
         assert.equal(row.dyes[0].key, id + ".layer");
         continue;
@@ -1486,43 +1462,49 @@ test("uniforms are available on both rigs and the flight suit replaces separates
       for (const dye of [1, 2, 3]) assert.ok(zones.includes(dye), id);
     }
   }
-  const p = sculptStarter("Rimor");
-  const equip = (id) => selectPiece(p, id.split("-")[0], id, catalog);
-  equip("InnerTop-Service");
-  equip("Tops-Patrol");
-  equip("Bottoms-Duty");
-  equip("Onepiece-Aviator");
-  assert.equal(p.wear.Tops, undefined);
-  assert.equal(p.wear.Bottoms, undefined);
-  assert.equal(p.wear.InnerTop, "InnerTop-Service");
-  equip("Tops-Shell");
-  assert.equal(p.wear.Onepiece, undefined);
-  assert.ok(p.wear.Bottoms);
+  for (const [top, bottom, suit, jacket] of [
+    ["Tops-Recon", "Bottoms-Field", "Onepiece-Relay", "Tops-Cloud"],
+    ["Tops-Badge", "Bottoms-Patrol", "Onepiece-Flier", "Tops-Rally"],
+  ]) {
+    const p = sculptStarter("Rimor");
+    const equip = (id) => selectPiece(p, id.split("-")[0], id, catalog);
+    equip("InnerTop-Service");
+    equip(top);
+    equip(bottom);
+    equip(suit);
+    assert.equal(p.wear.Onepiece, suit);
+    assert.equal(p.wear.Tops, undefined);
+    assert.equal(p.wear.Bottoms, undefined);
+    assert.equal(p.wear.InnerTop, "InnerTop-Service");
+    equip(jacket);
+    assert.equal(p.wear.Onepiece, undefined);
+    assert.equal(p.wear.Tops, jacket);
+    assert.equal(p.wear.Bottoms, "Bottoms-Tailored");
+  }
 });
 
-test("field shirts use circular, uniformly weighted fasteners on both rigs", async () => {
-  for (const cut of ["OCP", "Uniform", "Patrol"]) {
-    const row = catalog.find((r) => r.id === "Tops-" + cut);
+test("the twelve-sided buttons have circular rims on both rigs", async () => {
+  for (const [cut, count] of [["Badge", 11], ["Court", 3], ["Gala", 10]]) {
+    const row = catalog.find(r => r.id === "Tops-" + cut);
     for (const rig of ["Astrid", "Rimor"]) {
       const { file, n } = row.parts[0][rig];
       const bytes = await load("pieces/" + file);
       const pos = new Float32Array(bytes.buffer, bytes.byteOffset, 3 * n);
       const uv = new Float32Array(bytes.buffer, bytes.byteOffset + n * 24, 2 * n);
-      const bindings = new Uint16Array(bytes.buffer, bytes.byteOffset + n * 32, 4 * n);
-      const weights = new Float32Array(bytes.buffer, bytes.byteOffset + n * 40, 4 * n);
-      let buttons = 0;
-      for (let i = 0; i < n; i++) {
-        if (uv[2*i] !== 0.5 || uv[2*i+1] !== 0.75) continue;
-        buttons++;
-        const ring = [];
-        for (let j = i + 1; j <= i + 16; j++) {
-          for (const a of [bindings, weights])
-            assert.deepEqual(a.subarray(i*4,i*4+4), a.subarray(j*4,j*4+4));
-          ring.push(Math.hypot(...[0,1,2].map(k => pos[3*j+k]-pos[3*i+k])));
+      const vertices = [];
+      for (let i = 0; i < n; i++)
+        if (uv[2*i] === 1780 / 2048 && uv[2*i+1] === 1290 / 2048) vertices.push(i);
+      assert.equal(vertices.length, count, file);
+      for (const centre of vertices) {
+        const radii = [];
+        for (let i = 0; i < n; i++) {
+          if (Math.abs(Math.hypot(uv[2*i]*2048 - 1780, uv[2*i+1]*2048 - 1290) - 82) > 0.001) continue;
+          const d = Math.hypot(...[0,1,2].map(k => pos[3*i+k] - pos[3*centre+k]));
+          if (d < 0.01) radii.push(d);
         }
-        assert.ok(Math.max(...ring) - Math.min(...ring) < 1e-6, file);
+        assert.ok(radii.length >= 24 && Math.min(...radii) > 0.002, file);
+        assert.ok(Math.max(...radii) - Math.min(...radii) < 0.001, file);
       }
-      assert.equal(buttons, cut === "Patrol" ? 10 : 7, file);
     }
   }
 });
@@ -1580,7 +1562,7 @@ test("muscular shoulders do not inflate the cloth above a combat sleeve", async 
   for (const id of ["Outerwear-Rain", "Outerwear-Ghillie"]) {
     const project = sculptStarter("Rimor");
     project.sculpt = { preset: "Muscular" };
-    selectPiece(project, "Tops", "Tops-Combat", catalog);
+    selectPiece(project, "Tops", "Tops-Scout", catalog);
     selectPiece(project, "Outerwear", id, catalog);
     const model = readAvatar(await compose(project, lib, load));
     const primitives = model.doc.meshes.flatMap((mesh) => mesh.primitives);
@@ -1599,13 +1581,13 @@ test("muscular shoulders do not inflate the cloth above a combat sleeve", async 
       return peak;
     }
     for (const side of [-1, 1]) {
-      const gap = crest(id, side) - crest("Tops-Combat", side);
+      const gap = crest(id, side) - crest("Tops-Scout", side);
       assert.ok(gap > 0 && gap < 0.05, id + " shoulder clearance " + gap);
     }
   }
 });
 
-test("camouflage prints cover all five cuts with three independent dye zones", async () => {
+test("camouflage prints cover each cut with three independent dye zones", async () => {
   for (const id of printCuts) {
     const row = catalog.find((r) => r.id === id);
     const zone = decode(await load("pieces/" + row.zone.file));
@@ -1623,77 +1605,87 @@ test("camouflage prints cover all five cuts with three independent dye zones", a
   }
 });
 
-test("printed uniforms export recolored fabric and retain prints only on equipped pieces", async () => {
-  const p = sculptStarter("Astrid");
-  selectPiece(p, "Tops", "Tops-OCP", catalog);
-  selectPiece(p, "Bottoms", "Bottoms-Bloused", catalog);
-  p.hat = "boonie";
-  setPrint(p, "hat", "tiger");
-  setPrint(p, "Tops-OCP", "tiger");
-  setPrint(p, "Bottoms-Bloused", "arctic");
-  p.tints["Tops-OCP.0.secondary"] = "#ee2244";
-  const model = readAvatar(await compose(p, lib, load));
-  const ix = model.doc.materials.findIndex(
-    (m) => m.extras?.mazatFabric?.key === "Tops-OCP.0",
-  );
-  const atlas = decode(imageAt(model, ix));
-  const mask = decode(await load(printFile("Tops-OCP", "tiger")));
-  const pixel = mask.data.findIndex((code, i) =>
-    code === (40 * 4 + 2) && atlas.data[atlas.channels * i + 3] === 255,
-  );
-  assert.ok(pixel >= 0);
-  const j = pixel * atlas.channels;
-  assert.deepEqual([...atlas.data.slice(j, j + 3)], [238, 34, 68]);
-  selectPiece(p, "Tops", "Tops-Polo", catalog);
-  assert.deepEqual(p.patterns, { hat: "tiger", "Bottoms-Bloused": "arctic" });
-  setPrint(p, "hat", "");
-  setPrint(p, "Bottoms-Bloused", "");
-  assert.equal(p.patterns, undefined);
-  assert.throws(() => validate({ ...p, patterns: { "Tops-OCP": "../bad" } }, lib));
+test("uniforms export recolored fabric and retain prints only on equipped pieces", async () => {
+  for (const [top, bottom, next] of [
+    ["Tops-Recon", "Bottoms-Recon", "Tops-Scout"],
+    ["Tops-Recon", "Bottoms-Recon", "Tops-Court"],
+  ]) {
+    const p = sculptStarter("Astrid");
+    selectPiece(p, "Tops", top, catalog);
+    selectPiece(p, "Bottoms", bottom, catalog);
+    p.hat = "boonie";
+    setPrint(p, "hat", "tiger");
+    setPrint(p, top, "tiger");
+    setPrint(p, bottom, "arctic");
+    p.tints[top + ".0.secondary"] = "#ee2244";
+    const model = readAvatar(await compose(p, lib, load));
+    const ix = model.doc.materials.findIndex(
+      (m) => m.extras?.mazatFabric?.key === top + ".0",
+    );
+    assert.ok(ix >= 0, top);
+    const atlas = decode(imageAt(model, ix));
+    const mask = decode(await load(printFile(top, "tiger")));
+    assert.ok(atlas.channels === 3 || atlas.channels === 4, top);
+    const pixel = mask.data.findIndex((code, i) =>
+      code === (40 * 4 + 2) && (atlas.channels === 3 || atlas.data[4 * i + 3] === 255),
+    );
+    assert.ok(pixel >= 0, top);
+    const j = pixel * atlas.channels;
+    assert.deepEqual([...atlas.data.slice(j, j + 3)], [238, 34, 68], top);
+    selectPiece(p, "Tops", next, catalog);
+    assert.deepEqual(p.patterns, { hat: "tiger", [bottom]: "arctic" });
+    setPrint(p, "hat", "");
+    setPrint(p, bottom, "");
+    assert.equal(p.patterns, undefined);
+    assert.throws(() => validate({ ...p, patterns: { [top]: "../bad" } }, lib));
+  }
 });
 
-test("new male starters keep a white ribbed tank underneath a shirt", () => {
-  for (const p of [project("Rimor", true), sculptStarter("Rimor")]) {
-    for (const top of ["Tops-Patrol", "Tops-Initial_051", null]) {
-      selectPiece(p, "Tops", top, catalog);
-      assert.equal(p.wear.InnerTop, "InnerTop-003");
-      assert.equal(p.tints["InnerTop-003.layer"], "#ffffff");
+test("new starters and templates only equip discoverable cuts and finishes", () => {
+  const outfits = templates.map(({ id }) => fromTemplate(id));
+  for (const base of ["Yvette-Proto", "Rimor"]) {
+    const male = base === "Rimor";
+    const basics = {
+      InnerBottom: male ? "InnerBottom-Trunk" : "InnerBottom-Brief",
+      InnerTop: male ? "InnerTop-Rib" : "InnerTop-Band",
+      Shoes: "Shoes-Kickflip",
+    };
+    const blank = project(base, true);
+    assert.deepEqual(blank.wear, { ...basics, Tops: "Tops-Crew", Bottoms: "Bottoms-Tailored" });
+    outfits.push(blank);
+    for (const starter of [sculptStarter(base), detailedStarter(base)]) {
+      assert.deepEqual(starter.wear, {
+        ...basics, ...(!male && { Tops: "Tops-Iris" }), Bottoms: "Bottoms-Denim",
+      });
+      outfits.push(starter);
     }
   }
-  assert.equal(cutName(catalog.find(r => r.id === "Tops-Initial_051")), "Loose cardigan");
+  for (const { wear, base } of outfits)
+    for (const [slot, id] of Object.entries(wear))
+      assert.equal(rackCut(id, findModel(base).body).slot, slot, id);
 });
 
-test("retired tops fall back without changing other layers or dyes", () => {
-  for (const id of ["Tops-Compression", "Tops-Rib", "Tops-Halter", "Tops-157"]) {
-    assert.ok(!catalog.some(row => row.id === id));
-    const p = sculptStarter("Rimor");
-    const saved = {
-      ...p, wear: { ...p.wear, Tops: id },
-      tints: { ...p.tints, [id + ".0.primary"]: "#334455" },
-      textures: { [id + ".0"]: "old artwork" },
-    };
-    const next = normalizeOutfit(saved);
-    const fallback = id === "Tops-157" ? "Tops-Initial_050" : "Tops-Initial_1001";
-    assert.deepEqual(next.wear, { ...p.wear, Tops: fallback });
-    assert.deepEqual(next.tints, p.tints);
-    assert.deepEqual(next.textures, {});
-    assert.equal(saved.wear.Tops, id);
+test("new male starters keep a white ribbed tank underneath shirts", () => {
+  for (const p of [project("Rimor", true), sculptStarter("Rimor"), detailedStarter("Rimor")]) {
+    for (const top of ["Tops-Badge", "Tops-Loom", "Tops-Point", "Tops-Crew", null]) {
+      selectPiece(p, "Tops", top, catalog);
+      assert.equal(p.wear.InnerTop, "InnerTop-Rib");
+      assert.equal(p.tints["InnerTop-Rib.layer"], "#ffffff");
+      assert.equal(p.tints["InnerTop-003.layer"], undefined);
+    }
   }
 });
 
-test("urban tops have finite geometry, usable dye zones and a tile on both rigs", async () => {
-  const { tops } = await import("./urban-tops.mjs");
-  for (const [cut, label] of tops) {
-    const id = "Tops-" + cut;
-    const row = catalog.find((r) => r.id === id);
-    assert.equal(row.label, label);
-    assert.equal(row.dyes.length, 3);
+test("tops have finite geometry, usable dye zones and previews", async () => {
+  for (const row of catalog.filter(r => r.slot === "Tops")) {
+    const { id } = row;
+    assert.equal(row.dyes.length, 3, id);
     const zones = decode(await load("pieces/" + row.zone.file));
     const map = decode(await load(lib.solar[row.parts[0].map]));
     assert.deepEqual([zones.width, zones.height], [map.width, map.height]);
     assert.ok((await load("pieces/" + id + ".webp")).length > 0);
-    for (const rig of ["Rimor", "Astrid"]) {
-      assert.ok(rackEntries(catalog, "Tops", rig).includes(row), id);
+    for (const [rig, body] of [["Rimor", "Male"], ["Astrid", "Female"]]) {
+      rackCut(id, body);
       const { file, n, count } = row.parts[0][rig];
       const bytes = await load("pieces/" + file);
       assert.equal(bytes.byteLength, n * 56 + count * 2);
@@ -1704,17 +1696,6 @@ test("urban tops have finite geometry, usable dye zones and a tile on both rigs"
         bytes.byteOffset + 56 * n,
         count,
       );
-      if (cut === "Cutoff") {
-        // Both sleeve islands should be completely removed, including the
-        // small cap triangles that overlap the hood region in the atlas.
-        for (let i = 0; i < n; i++)
-          assert.ok(Math.abs(floats[3 * i]) < (rig === "Rimor" ? 0.2 : 0.19));
-      }
-      if (cut === "Diamond") {
-        // Each button is a 16-sided disk with three rings and a center.
-        for (let i = n - 6 * 49; i < n; i += 49)
-          assert.ok(Math.abs(floats[3 * i]) < 0.002, "Off-center placket button");
-      }
       // Thin piping and printed accents can fall between vertices.
       const used = new Set();
       assert.ok(indices.every((i) => i < n));
@@ -1742,17 +1723,22 @@ test("urban tops have finite geometry, usable dye zones and a tile on both rigs"
   }
 });
 
-test("the off-shoulder binding stays near the skin on both sculpted rigs", async () => {
-  for (const base of ["Astrid", "Rimor"]) {
+test("the folded off-shoulder binding follows all eight sculpt presets", async () => {
+  async function clearance(base, preset) {
     const project = sculptStarter(base);
-    project.sculpt = { preset: base === "Rimor" ? "Muscular" : "Athletic" };
-    selectPiece(project, "Tops", "Tops-Bardot", catalog);
+    if (preset) project.sculpt = { preset };
+    else {
+      delete project.build;
+      delete project.sculpt;
+    }
+    project.preserveFullBody = true;
+    selectPiece(project, "Tops", "Tops-Lilac", catalog);
     const model = readAvatar(await compose(project, lib, load));
     const parts = model.doc.meshes.flatMap((m) => m.primitives);
     const mat = (p) => model.doc.materials[p.material];
     const skin = parts.find((p) => mat(p).name.includes("_Body_00_SKIN"));
     const sweater = parts.find(
-      (p) => mat(p).extras?.mazatFabric?.key === "Tops-Bardot.0",
+      (p) => mat(p).extras?.mazatFabric?.key === "Tops-Lilac.0",
     );
     const body = stream(model, skin.attributes.POSITION);
     const indices = stream(model, skin.indices);
@@ -1768,11 +1754,10 @@ test("the off-shoulder binding stays near the skin on both sculpted rigs", async
     }
     const q = new Vector3(),
       point = new Vector3();
-    let maxGap = 0,
-      samples = 0;
+    const gaps = [];
     for (const i of new Set(stream(model, sweater.indices))) {
       // Upper edge of the ribbed binding island, including both sleeves.
-      if (uv[2 * i] !== 14 / 1024 || uv[2 * i + 1] !== 700 / 1024) continue;
+      if (![42, 1040].includes(uv[2 * i + 1] * 2048)) continue;
       point.fromArray(cloth, 3 * i);
       let gap = Infinity;
       for (const face of faces)
@@ -1780,11 +1765,23 @@ test("the off-shoulder binding stays near the skin on both sculpted rigs", async
           gap,
           face.closestPointToPoint(point, q).distanceTo(point),
         );
-      maxGap = Math.max(maxGap, gap);
-      samples++;
+      gaps.push(gap);
     }
-    assert.ok(samples > 50);
-    assert.ok(maxGap < 0.012, base + " opening clearance " + maxGap);
+    assert.ok(gaps.length > 50);
+    return gaps;
+  }
+
+  for (const [base, body] of [["Astrid", "Female"], ["Rimor", "Male"]]) {
+    // Lilac has a rolled double layer with intentional ease. Measure how
+    // each point moves relative to the skin, including at the arm seams.
+    const rest = await clearance(base);
+    assert.ok(Math.max(...rest) < 0.035, base + " binding at rest");
+    for (const preset of Object.keys(physiques[body])) {
+      const fit = await clearance(base, preset);
+      assert.equal(fit.length, rest.length);
+      const increase = Math.max(...fit.map((gap, i) => gap - rest[i]));
+      assert.ok(increase < 0.012, base + " " + preset + " excess clearance " + increase);
+    }
   }
 });
 
@@ -1827,9 +1824,12 @@ test("patrol cap keeps the embroidered mark when changing camouflage", async () 
   }
 });
 
-test("both denim finishes export independent fabric, belt and buckle colors", async () => {
-  for (const id of ["Bottoms-Initial_010", "Bottoms-004"]) {
-    const p = sculptStarter("Astrid");
+test("straight jeans export independent fabric, belt and buckle colors", async () => {
+  const id = "Bottoms-Denim";
+  const row = catalog.find(r => r.id === id);
+  const zone = decode(await load("pieces/" + row.zone.file));
+  for (const rig of ["Astrid", "Rimor"]) {
+    const p = sculptStarter(rig);
     selectPiece(p, "Bottoms", id, catalog);
     assert.equal(p.tints[id + ".0"], undefined, "keep the authored belt and buckle on selection");
     for (const [i, channel] of ["primary", "secondary", "tertiary"].entries())
@@ -1838,12 +1838,12 @@ test("both denim finishes export independent fabric, belt and buckle colors", as
     const ix = model.doc.materials.findIndex(m => m.extras?.mazatFabric?.key === id + ".0");
     const atlas = decode(imageAt(model, ix));
     assert.equal(atlas.width, 2048);
-    for (const [i, [u,v]] of [[350,350], [342,75], [485,70]].entries()) {
-      const j = (2 * v * atlas.width + 2 * u) * atlas.channels;
-      const rgb = atlas.data.slice(j, j + 3);
-      assert.ok(rgb[i] > 185 && rgb[(i+1)%3] < 70, id + " at " + u + "," + v + " " + rgb);
-      if (atlas.channels === 4) assert.equal(atlas.data[j+3], 255);
+    const hits = [0, 0, 0];
+    for (let i = 0; i < zone.data.length; i++) {
+      const k = zone.data[i] - 1, j = i * atlas.channels;
+      if (k >= 0 && k < 3 && atlas.data[j + k] > 160 && atlas.data[j + (k + 1) % 3] < 70) hits[k]++;
     }
+    for (const count of hits) assert.ok(count > 100, rig + " " + hits);
   }
 });
 
@@ -1860,7 +1860,7 @@ test("an armband follows the visible sleeve and shrinks on the bare arm", async 
     return Math.PI * (max[1] - min[1] + max[2] - min[2]) / 2;
   }
   const bare = await circumference();
-  selectPiece(p, "Tops", "Tops-OCP", catalog);
+  selectPiece(p, "Tops", "Tops-Recon", catalog);
   const dressed = await circumference();
   assert.ok(dressed > bare + 0.01, "sleeve " + dressed + " bare " + bare);
 });

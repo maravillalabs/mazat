@@ -1,10 +1,9 @@
-import { packAvatar, readAvatar } from "./avatar.js";
+import { packAvatar } from "./avatar.js";
 
-// A face or hairstyle only needs its own streams and the attachment frame.
+// A face only needs its own streams and the attachment frame.
 // Do not fall back to a source VRM if a compiled library is incomplete.
 export async function loadRig(lib, load, id, role) {
-  if (!lib.rigs) return readAvatar(await load("models/" + id + ".vrm"));
-  const file = lib.rigs[id];
+  const file = lib.rigs?.[id];
   if (!file) throw Error("Missing prepared rig: " + id);
   return unpack(await descriptor(file, load), load, id, role);
 }
@@ -26,20 +25,19 @@ async function unpack({ doc, scalp, parts }, load, id, role) {
     offset += part.size;
   }
   doc.buffers = [{ byteLength: offset }];
-  doc.extensions.VRMC_vrm.meta = { name: id };
+  doc.extensions.VRMC_vrm.meta = {
+    authors: ["Mazat"],
+    ...doc.extensions.VRMC_vrm.meta,
+    name: id,
+  };
   return { doc, binary, scalp };
 }
 
-export async function rigBytes(lib, load, id) {
-  const { doc, binary } = await loadRig(lib, load, id);
-  return packAvatar(doc, [binary], binary.length);
-}
-
 // A template or starter loads its own fitted geometry and face maps.
-// Custom outfit or donor overrides can still use the modular rig library.
+// An outfit or face override can also use the standard rig library.
 export async function preparedBase(lib, load, p, rig) {
   const entry = lib.bases?.[p.rigPreset];
-  if (!entry || entry.rig !== rig || entry.base !== p.base || entry.style !== p.style)
+  if (!entry || entry.rig !== rig || entry.base !== p.base)
     return null;
   const data = await descriptor(entry.file, load);
   const [{ doc, binary }, maps] = await Promise.all([

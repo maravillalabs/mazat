@@ -1,7 +1,9 @@
 import { decode, convertIndexedToRgb } from "fast-png";
 import { bandProfile } from "./equipment.js";
+import { shell } from "./detailed/hair/base/shell.js";
 import { stream, syncBounds } from "./fit.js";
 import { coverUnderarms, nestWaist } from "./shirt-fit.js";
+import { tuckTrousers } from "./atelier-bottom-fit.js";
 
 // A cylindrical depth map around the waist. Distances are in Astrid's
 // bind-space metres. Both fitted rigs use the same garment topology.
@@ -82,6 +84,64 @@ function project(depth, { pos, uv, index, map, visible = map ? coverage(map) : (
   }
 }
 
+// Fit the flexible police vest over the dressed torso before the two
+// layers are sculpted together. Work in canonical bind-space millimetres.
+// Take one depth per row so the badge and seam trim travel with the panel.
+export function fitSoftVest(model, rig) {
+  const mm = rig === "Rimor" ? 1000 / 1.17 : 1000;
+  const pitch = 4, base = 900;
+  const shirt = shell(pitch), vest = shell(pitch), panels = [];
+  for (const mesh of model.doc.meshes)
+    for (const q of mesh.primitives) {
+      const slot = model.doc.materials[q.material].extras?.mazatFabric?.slot;
+      if (slot !== "Tops" && slot !== "Outerwear") continue;
+      const p = stream(model, q.attributes.POSITION);
+      const surface = slot === "Tops" ? shirt : vest;
+      surface.add(p.map((v) => v * mm), stream(model, q.indices));
+      if (surface === vest) panels.push([p, model.doc.accessors[q.attributes.POSITION]]);
+    }
+  // Leave room for outlines and guard against bulky collars and sleeves
+  // pushing the whole vest forward. Only measure the shared front panel.
+  const gap = new Float32Array(100);
+  for (let y = 928; y <= 1216; y += pitch) {
+    const row = (y - base) / pitch;
+    for (let x = -112; x <= 112; x += pitch) {
+      const j = vest.index(x, y);
+      if (vest.fore[j] <= 62 || shirt.fore[j] <= 56) continue;
+      const depth = shirt.fore[j] - vest.fore[j];
+      // Drawcords at the V can move past the rim when the shoulders
+      // broaden. Reserve one cord diameter only where the cut meets it.
+      const collar = y >= 1180 && Math.abs(x) < 56 ? Math.min(6.5, Math.max(0, depth)) : 0;
+      gap[row] = Math.max(gap[row], depth + 4.6 + collar);
+    }
+  }
+  if (!gap.some((v) => v > 0)) return;
+  // Bridge high points with broad arcs, then soften the joins. Fade the
+  // ends around the side seams without disturbing the back or the shirt.
+  const bridge = gap.map((need, i) => {
+    for (let j = 0; j < gap.length; j++)
+      need = Math.max(need, gap[j] - 0.032 * (i - j) ** 2);
+    return Math.min(29, need);
+  });
+  const lift = bridge.map((_, i) => {
+    let sum = 0;
+    for (let j = -6; j <= 6; j++)
+      sum += (bridge[i + j] ?? 0) * (7 - Math.abs(j));
+    return sum / 49;
+  });
+  for (const [p, accessor] of panels) {
+    for (let k = 0; k < p.length; k += 3) {
+      const row = (p[k + 1] * mm - base) / pitch;
+      const z = p[k + 2] * mm;
+      if (row <= 0 || row >= lift.length - 1 || z < 3) continue;
+      const i = Math.floor(row), t = row - i;
+      const front = Math.min(1, (z - 3) / 56);
+      p[k + 2] += (lift[i] * (1 - t) + lift[i + 1] * t) * front * front * (3 - 2 * front) / mm;
+    }
+    syncBounds(accessor, p);
+  }
+}
+
 // In the T pose the upper arm runs along X. Sample the visible skin and
 // sleeve before physique sliders deform them and the band together.
 export function fitArmband(model, maps, rig) {
@@ -146,7 +206,7 @@ export function fitArmband(model, maps, rig) {
 // Measure the visible shaft, including alpha-cut uppers. Folding both
 // feet into the same frame keeps the two cuffs symmetric. An open sandal
 // or tongue alone does not make a complete ring around the ankle.
-export function fitCuffs(model, maps, rig) {
+export function fitCuffs(model, maps, rig, preserveLegs = false) {
   const { doc } = model,
     male = rig === "Rimor",
     scale = male ? 1.17 : 1;
@@ -158,13 +218,20 @@ export function fitCuffs(model, maps, rig) {
       const f = doc.materials[p.material]?.extras?.mazatFabric;
       if (f?.slot === "Shoes" && maps.has(p.material)) shoes.push(p);
       if (
-        f?.slot === "Bottoms" &&
+        (f?.slot === "Bottoms" || /^Onepiece-(Overalls|Relay|Flier)\./.test(f?.key)) &&
         !f.skirt &&
-        doc.accessors[p.attributes.POSITION].min[1] < 0.43 * scale
+        (f.key === "Bottoms-Pedal.0" || doc.accessors[p.attributes.POSITION].min[1] < 0.43 * scale)
       )
         legs.push(p);
     }
   if (!legs.length || !shoes.length) return;
+  // These boots reach the top of the ankle sample, or go beyond it.
+  // Measure the full cuff on the fitted trousers, including reduced builds.
+  const key = (p) => doc.materials[p.material].extras.mazatFabric.key;
+  const tallBoot = shoes.some((p) => /^Shoes-(121|Cavalier|Dawn)\./.test(key(p))) &&
+    legs.some((p) => /^(Bottoms-(Denim|Tailored|TailoredCheck|Wide|Flex|Pedal|Track|Breeches|Field|Recon|Patrol)|Onepiece-(Overalls|Relay|Flier))\./.test(key(p)));
+  if (!tallBoot && legs.every((p) => key(p) === "Bottoms-Pedal.0")) return;
+  if (tallBoot) ankle.step = 0.006;
   const depth = new Float32Array(columns * rows);
   for (const p of shoes)
     project(
@@ -237,8 +304,19 @@ export function fitCuffs(model, maps, rig) {
     syncBounds(doc.accessors[a], pos);
   }
   for (const p of legs) {
+    const short = key(p) === "Bottoms-Pedal.0";
     const a = p.attributes.POSITION,
       pos = stream(model, a);
+    // The standard inset starts above the boot. With the skin preserved
+    // on an older build, use the same measured support as Detailed.
+    if (preserveLegs && tallBoot && !short && skin) {
+      tuckTrousers(pos, top * ankle.step, scale, {
+        POSITION: stream(model, skin.attributes.POSITION),
+        grid: { faces: stream(model, skin.indices) },
+      });
+      syncBounds(doc.accessors[a], pos);
+      continue;
+    }
     for (let i = 0; i < pos.length; i += 3) {
       const y = pos[i + 1] / scale,
         h = y - top * ankle.step;
@@ -252,10 +330,13 @@ export function fitCuffs(model, maps, rig) {
       let clearance = radius[row] || radius[top];
       for (let t = Math.max(10, row - 3); t <= Math.min(top, row + 3); t++)
         if (radius[t]) clearance = Math.min(clearance, radius[t]);
+      if (tallBoot) clearance -= 0.008;
       // Reserve another ring at the lip for low-poly trouser hems whose
       // nearest edge can be several centimetres above the opening.
-      const blend = clamp((0.039 - h) / 0.043, 1);
-      const tuck = blend * clamp(1 - Math.max(0.015, clearance) / d, 1);
+      // The cycle hem only enters the boot by a few millimetres. Pulling
+      // the next row inside as well exposes the thigh above the rim.
+      const blend = short ? clamp((0.008 - h) / 0.015, 1) : clamp((0.039 - h) / 0.043, 1);
+      const tuck = blend * clamp(1 - Math.max(0.015, clearance) / d, short ? 0.127 : 1);
       pos[i] -= scale * Math.sign(x) * dx * tuck;
       pos[i + 2] -= scale * dz * tuck;
     }
@@ -400,6 +481,9 @@ function fitLayer(model, maps, rig, parts, beltPass, textures, body) {
   }
   // Leave room for the cel outline and motion. Cap the correction so
   // outlying trim can't turn a fitted sleeve or a belt into a bulge.
+  // These fitted blocks already have a turned hem and waist allowance.
+  const fittedHem = trousers && layers.some(({ primitive }) =>
+    /^Tops-(Iris|Scholar|Loom|Cloud|Rally|Tide|Rose|Gala|Striker|Scout|Recon|Badge|Court|Slugger|Hoops|Lilac)\.0$/.test(doc.materials[primitive.material].extras?.mazatFabric?.key));
   const field = new Float32Array(top.length);
   let peak = 0;
   for (let i = 0; i < field.length; i++) {
@@ -408,7 +492,7 @@ function fitLayer(model, maps, rig, parts, beltPass, textures, body) {
     // more clearance there without widening the bottom of a long shirt.
     const band = trousers ? clamp((Math.floor(i / columns) - ring(0.85)) / 10, 1) : 0;
     field[i] = clamp(
-      bottom[i] + (beltPass ? 0.018 : 0.011 + band * 0.006) - top[i],
+      bottom[i] + (beltPass ? 0.018 : fittedHem ? 0.004 : 0.011 + band * 0.006) - top[i],
       beltPass ? 0.046 : trousers ? 0.018 + band * 0.016 : 0.085,
     );
     peak = Math.max(peak, field[i]);

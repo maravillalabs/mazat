@@ -12,7 +12,8 @@ import { poses, sweep } from "./shirt-poses.mjs";
 import { report } from "./shirt-report.mjs";
 
 if (!isMainThread) {
-  const frames = await poses(workerData.rows[0].arms || workerData.rows[0].torso);
+  const { arms, torso, build } = workerData.rows[0];
+  const frames = await poses(arms || torso, build);
   for (const row of workerData.rows) {
     try {
       const model = await capture(row);
@@ -42,10 +43,10 @@ if (!isMainThread) {
       full: { type: "boolean" },
     },
   });
-  const build = args.build ?? "Sculpt";
+  const build = args.build ?? "AnimeDetailed";
   if (args.arms && args.torso) throw Error("Choose one region per run");
-  if (!["Sculpt", "PS2", "Chibi"].includes(build)) throw Error("Unknown build");
-  const rows = outfits(args.bottom)
+  if (!["AnimeDetailed", "Sculpt", "PS2", "Chibi"].includes(build)) throw Error("Unknown build");
+  const rows = outfits(args.bottom ?? "Bottoms-Denim")
     .filter(
       (r) =>
         (!args.top || args.top.includes(r.top)) &&
@@ -60,7 +61,7 @@ if (!isMainThread) {
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8)
     throw Error("Use 1–8 workers");
   const out = resolve(args.out ?? "exports/shirt-qa");
-  const frames = (await poses(args.arms || args.torso)).map(({ label, id, frame }) => ({
+  const frames = (await poses(args.arms || args.torso, build)).map(({ label, id, frame }) => ({
     label,
     id,
     frame,

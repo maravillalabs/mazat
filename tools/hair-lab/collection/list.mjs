@@ -1,5 +1,4 @@
-// These names are private studio keys. Every catalog ID, including each
-// older bun variant, must round-trip through its own recipe.
+// Private studio keys map to the 60 reviewed, stable haircut selectors.
 import { catalog as cuts } from "../../../src/detailed/hair/catalog.js";
 const rows = [
   [

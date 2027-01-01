@@ -47,7 +47,7 @@ export class MazatPlugin {
   }
 }
 
-export function disposeAvatar(scene) {
+export function disposeAvatar(scene, { keepImages = false } = {}) {
   const assets = new Set(),
     bitmaps = new Set();
   scene.traverse((o) => {
@@ -59,7 +59,7 @@ export function disposeAvatar(scene) {
       for (const t of Object.values(m)) {
         if (!t?.isTexture) continue;
         assets.add(t);
-        if (t.image?.close) bitmaps.add(t.image);
+        if (!keepImages && t.image?.close) bitmaps.add(t.image);
       }
     }
   });

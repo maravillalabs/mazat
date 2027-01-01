@@ -171,7 +171,7 @@ popup.onclick = (e) => {
 function get() {
   open(
     "download",
-    `<div class="kicker">Windows &amp; macOS</div><h2 id="popupTitle">Download Mazat</h2><p>Run the editor locally with Python 3.10+ and a WebGL 2 browser. Includes all 12 templates, the wardrobe, hairstyles, motions and asset library. The ZIP is about 1.5 GB. Allow another 2 GB for the extracted editor.</p><a class="btn gold" href="${archive}" download="Mazat.zip">${icon("download")} Download ZIP</a><a class="text" href="#docs/start">Setup instructions ${icon("arrow-right")}</a>`,
+    `<div class="kicker">Windows &amp; macOS</div><h2 id="popupTitle">Download Mazat</h2><p>Extract the full ZIP and run the editor locally with Python 3.10+ and a WebGL 2 browser. Includes all 12 templates, fitted clothing, hairstyles, motions and agent tools.</p><a class="btn gold" href="${archive}" download="Mazat.zip">${icon("download")} Download ZIP</a><a class="text" href="#docs/start">Setup instructions ${icon("arrow-right")}</a>`,
   );
 }
 let currentShot;

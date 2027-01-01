@@ -5,7 +5,7 @@ From the repo root run `npm run review:tags` or double-click **Review Tags.cmd**
 - Click a card to edit. Use the arrow keys to move through the results, or **Approve & next** to mark each item reviewed as you go. The circle on a card toggles its review status without opening it.
 - Pick a tag in the sidebar. Switch between **Tagged** and **Missing tag**. The counters respect search, category and review status. Quick additions and removals leave the review status unchanged.
 - Changes save immediately to `src/asset-tags.json` by stable ID. **Undo** reverses the last change in the current tab. **Reset edits** restores the open asset to its state at page load. **Export all** downloads the full tag map even when filtered. Review status lives only in ignored `exports/tag-review/progress.json`.
-- A hairstyle with verified duplicates shares its tags across those IDs. Clothing finishes have their own entries. The male tank uses the review key `InnerTop-003-male` for the male variant of `InnerTop-003`. Trait keys use the slot and choice separated by a hyphen. Review keys are for metadata lookup and are not interchangeable with wearable IDs. Legacy items are labeled.
+- A hairstyle with verified duplicates shares its tags across those IDs. Clothing finishes have their own entries. Trait keys use the slot and choice separated by a hyphen. Review keys are for metadata lookup and are not interchangeable with wearable IDs.
 
 ## Consistency
 

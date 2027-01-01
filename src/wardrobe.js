@@ -1,20 +1,14 @@
+export { normalizeOutfit, restoreOutfit, wardrobeCatalog } from "./retired-wardrobe.js";
 import names from "./wardrobe.json" with { type: "json" };
 import { wearEntries } from "./sides.js";
 
-// Assign by cut, not by the character wearing the item. The library also
-// has a few identical custom copies of the original painted base layers.
 const cuts = {
-  "InnerBottom-001": "Female",
-  "InnerBottom-Default": "Male",
-  "InnerBottom-Initial_001": "Both",
-  "InnerBottom-6033165bcaaed190": "Both",
-  "InnerBottom-c68071e856b5a4b9": "Both",
-  "InnerTop-003": "Both",
+  "InnerTop-Rib": "Both",
+  "InnerTop-Unitard": "Both",
   "InnerTop-Service": "Both",
-  "InnerTop-SoftArmor": "Both",
-  "InnerTop-PlateCarrier": "Both",
-  "InnerTop-LoadedCarrier": "Both",
-  "InnerTop-Initial_010": "Both",
+  "InnerTop-LinedSoftArmor": "Both",
+  "InnerTop-LinedPlateCarrier": "Both",
+  "InnerTop-LinedLoadedCarrier": "Both",
 };
 export function fitFor(row) {
   return cuts[row.id] ?? (row.slot === "InnerTop" ? "Female" : "Both");
@@ -49,145 +43,6 @@ export function rackEntries(catalog, slot, body, selected) {
     rows.sort((a, b) => rank(a) - rank(b));
   return rows;
 }
-const corset = "Tops-26c1db2e2c035ca5";
-const outfits = new Set([
-  corset,
-  "Bottoms-a51cc1ab976aeefe",
-  "Bottoms-3fd6e094d679c1f4",
-  "Tops-b371e09134f7b906",
-  "Tops-376927783a253a9f",
-  "Tops-209fe551dbc15c9f",
-  "Tops-Initial_060",
-  "Tops-Initial_062",
-  "Tops-Initial_063",
-  "Tops-Initial_070",
-  "Tops-Initial_080",
-]);
-// Older projects can have the full leather set in Tops with a second
-// skirt and belt underneath. Both finishes contain the same lower mesh.
-export function normalizeOutfit(p) {
-  // These two accessories were stored in Socks. Never substitute hosiery
-  // or re-enable a bundled outfit when the last separate is removed.
-  if (["Socks-110", "Socks-111"].includes(p.wear?.Socks)) {
-    const { Socks, ...wear } = p.wear;
-    p = { ...p, wear };
-    if (!Object.keys(wear).length) p.outfit = "none";
-    for (const field of ["tints", "textures"]) {
-      if (p[field]) p[field] = Object.fromEntries(
-        Object.entries(p[field]).filter(([key]) => !key.startsWith(Socks + ".")),
-      );
-    }
-  }
-  // Retired tops use different UVs. Keep other layers and their overrides.
-  const top = p.wear?.Tops;
-  if (["Tops-Rib", "Tops-Compression", "Tops-Halter", "Tops-157"].includes(top)) {
-    const replacement = top === "Tops-157" ? "Tops-Initial_050" : "Tops-Initial_1001";
-    p = { ...p, wear: { ...p.wear, Tops: replacement } };
-    for (const field of ["tints", "textures"]) {
-      if (p[field]) p[field] = Object.fromEntries(
-        Object.entries(p[field]).filter(([key]) => !key.startsWith(top + ".")),
-      );
-    }
-  }
-  // The bloused cut supersedes the original OCP trousers. Both use one
-  // material with the same three print channels and the same UV block.
-  if (p.wear?.Bottoms === "Bottoms-OCP") {
-    p = { ...p, wear: { ...p.wear, Bottoms: "Bottoms-Bloused" } };
-    for (const field of ["tints", "textures"]) {
-      if (p[field]) {
-        p[field] = Object.fromEntries(Object.entries(p[field]).map(
-          ([key, value]) => [key.replace(/^Bottoms-OCP\./, "Bottoms-Bloused."), value],
-        ));
-      }
-    }
-  }
-  const wear = p.wear;
-  const leather =
-    wear?.Tops === corset || wear?.Tops === "Tops-a853f872f136a357";
-  const retired = [
-    "Bottoms-129",
-    "Bottoms-8390ec170bdb1a5f",
-    "Bottoms-6d81d3b239f42e39",
-    "Bottoms-17d140e5e23743cf",
-  ].includes(wear?.Bottoms);
-  const robe = ["Tops-6742d2ec49e19676", "Tops-80d0c92afccac01a"].find(
-    (id) => id === wear?.Tops || id === wear?.Onepiece,
-  );
-  if (!leather && !retired && !robe) return p;
-  const { Tops, Bottoms, AccessoryWaist, ...rest } = wear;
-  const removed = leather
-    ? [Bottoms, AccessoryWaist]
-    : [robe, retired && Bottoms].filter(Boolean);
-  const keep = (map) =>
-    Object.fromEntries(
-      Object.entries(map ?? {}).filter(
-        ([key]) => !removed.some((id) => id && key.startsWith(id + ".")),
-      ),
-    );
-  const next = leather ? { ...rest, Onepiece: Tops } : { ...wear };
-  if (retired && !leather) next.Bottoms = "Bottoms-104";
-  if (robe) {
-    delete next.Onepiece;
-    next.Tops = "Tops-001";
-    next.Bottoms ??= "Bottoms-118";
-  }
-  return {
-    ...p,
-    wear: next,
-    tints: keep(p.tints),
-    textures: keep(p.textures),
-  };
-}
-const pleated = "InnerTop-580d85ee055628fe";
-const hidden = new Set([
-  pleated,
-  "Tops-376927783a253a9f",
-  "AccessoryArm-7c67bfa2b16464a8",
-]);
-
-// The library filenames are stable IDs. Decode old slot names separately
-// from the catalog so old recipes can still be composed without migration.
-export function wardrobeCatalog(raw) {
-  const rows = raw.map((r) => {
-    if (!r.parts) return r;
-    const cut = r.family ?? r.id;
-    const slot = outfits.has(cut)
-      ? "Onepiece"
-      : cut === "Bottoms-d273f9f381ebe19d"
-        ? "AccessoryWaist"
-        : r.slot;
-    return {
-      ...r,
-      slot,
-      hidden: hidden.has(cut),
-      ...(slot !== r.slot ? { legacySlot: r.slot } : {}),
-      // The source mask cuts out the entire upper arm even though the
-      // leather shoulder pieces are sleeveless. Keep the body intact.
-      ...(cut === corset ? { mask: [], lined: true } : {}),
-    };
-  });
-  const source = raw.find((r) => r.id === pleated);
-  if (source)
-    for (const [slot, part, label] of [
-      ["Tops", 0, "Pleated set top"],
-      ["Bottoms", 2, "Cream pleated skirt"],
-      ["AccessoryArm", 0, "Leather cuffs"],
-      ["AccessoryLeg", 1, "Leather thigh strap"],
-    ]) {
-      const id = slot + "-Pleated";
-      const dye = source.dyes?.find((d) => d.key === source.id + "." + part);
-      rows.push({
-        id,
-        slot,
-        label,
-        mask: [],
-        layers: [],
-        parts: [source.parts[part]],
-        dyes: [{ key: id + ".0", color: dye?.color }],
-      });
-    }
-  return rows;
-}
 function rank(row) {
   const name = cutName(row);
   const groups =
@@ -216,63 +71,6 @@ function rank(row) {
   return i < 0 ? groups.length : i;
 }
 export const channelNames = ["Primary", "Secondary", "Tertiary"];
-const cutNames = {
-  "AccessoryArm-104": "Sport gloves",
-  "AccessoryNeck-104": "Ribbon bow",
-  "AccessoryNeck-105": "Cravat",
-  "AccessoryNeck-112": "String bow",
-  "AccessoryNeck-114": "Necktie",
-  "Bottoms-006": "Cutoff shorts",
-  "Bottoms-117": "Sailor shorts",
-  "Bottoms-120": "Track pants",
-  "Bottoms-Preset_F": "Cuffed shorts",
-  "InnerBottom-Initial_001": "Boxers",
-  "InnerTop-001": "Strapless top",
-  "InnerTop-Initial_001": "Bustier",
-  "Onepiece-001": "Café dress",
-  "Onepiece-006": "Collared dress",
-  "Onepiece-008": "School dress",
-  "Onepiece-011": "Sundress",
-  "Shoes-Initial_060": "Platform boots",
-  "Shoes-116": "Sport boots",
-  "Shoes-122": "Guard boots",
-  "Socks-001": "Tights",
-  "Socks-004": "Thigh highs",
-  "Socks-007": "Crew socks",
-  "Socks-010": "Knee socks",
-  "Tops-111": "Long sleeve sweater vest",
-  "Tops-152": "Moto jacket",
-  "Bottoms-a51cc1ab976aeefe": "Day dress",
-  "Bottoms-3fd6e094d679c1f4": "Layered day dress",
-  "Tops-376927783a253a9f": "Mage coat",
-  "Shoes-f09056196a22e5ed": "Travel boots",
-  "Tops-153c3ae7055ec2e0": "Cropped jacket",
-  "Tops-26c1db2e2c035ca5": "Leather corset set",
-  "Shoes-85936276173998c4": "Leather boots",
-  "InnerTop-580d85ee055628fe": "Pleated set",
-  "Tops-115126bfcfd4b272": "Solar racing jersey",
-  "Tops-b371e09134f7b906": "Travel coat",
-  "AccessoryArm-7c67bfa2b16464a8": "Arm set",
-  "Bottoms-d273f9f381ebe19d": "Utility belt",
-  "Tops-001": "T-shirt",
-  "Tops-009": "Hoodie",
-  "Tops-019": "Button-up shirt",
-  "Tops-024": "Hibiscus shirt",
-  "Tops-104": "Knit vest",
-  "Tops-120": "Track jacket",
-  "Shoes-001": "Court sneakers",
-  "Shoes-007": "Low sneakers",
-  "Shoes-011": "High tops",
-  "Shoes-016": "Strap sandals",
-  "Shoes-019": "Platforms",
-  "Shoes-022": "Cork sandals",
-  "Shoes-025": "Loafers",
-  "Bottoms-001": "Chinos",
-  "Bottoms-104": "Pleated skirt",
-  "Bottoms-105": "Slim jeans",
-  "Bottoms-123": "Cycling shorts",
-  "Bottoms-126": "Gym shorts",
-};
 export function dyeOptions(row) {
   return (row.dyes ?? []).map((d, i) => ({
     ...d,
@@ -280,7 +78,7 @@ export function dyeOptions(row) {
   }));
 }
 export function cutName(row) {
-  return cutNames[row.family] ?? garmentName(row);
+  return garmentName(row);
 }
 export function finishes(catalog, row, body) {
   if (!row?.family) return row ? [row] : [];
@@ -288,8 +86,7 @@ export function finishes(catalog, row, body) {
   for (const x of catalog) {
     if (
       x.family !== row.family ||
-      !fits(x, body) ||
-      (x.hidden && x.id !== row.id)
+      !fits(x, body)
     )
       continue;
     const key = JSON.stringify([x.parts.map((p) => p.map), x.layers]);
@@ -374,56 +171,9 @@ export function activeMaterials(p, catalog) {
     return row?.parts ? surfaces(row) : [];
   });
 }
-const stockNames = {
-  Ella: ["Lace-up boots", "Redline jacket", "Utility shorts"],
-  Rimor: [
-    "Boots",
-    "Boot straps",
-    "Hood",
-    "Travel coat",
-    "Inner robe",
-    "Draped skirt",
-  ],
-  Astrid: [
-    "Scarf",
-    "Pleated skirt",
-    "Boots",
-    "Leg straps",
-    "Side clasps",
-    "Stockings",
-    "Boot cuffs",
-    "Camisole",
-    "Cropped jacket",
-    "Ribbon",
-    "Utility belt",
-    "Waist trim",
-    "Petticoat",
-  ],
-  "Yvette-Proto": ["Racing jersey", "Pleated racing skirt", "Racing boots"],
-  Raya: [
-    "Lace-up boots",
-    "Belted pullover",
-    "Shorts",
-    "Shorts trim",
-    "Boot bows",
-  ],
-  Samira: [
-    "Puff sleeve blouse",
-    null,
-    "Leather bodice",
-    "Boots",
-    "Wrist guards",
-    "Utility belt",
-    "Waist trim",
-    "Pleated skirt",
-  ],
-  Tio: ["Chinos", "Sneakers", "Island shirt"],
-};
-export function materialTitle(m, outfit) {
+export function materialTitle(m) {
   if (m.fabric) return m.fabric.label;
-  const name = stockNames[outfit]?.[m.i - (outfit === "Samira" ? 8 : 9)];
   return (
-    name ||
     m.name
       .replace(/^N\d+_(?:\d+_)+/, "")
       .split(" (")[0]
@@ -497,93 +247,9 @@ export const fabrics = {
   Tangerine: "#f56b29",
 };
 
-// Applied when a garment is first picked. Recipes save normal editable
-// tints, so clearing them restores the undyed fabric and old looks stay intact.
-const finishesByCut = {
-  Tops: {
-    "030": "Lake",
-    "031": "Jade",
-    "032": "Rose",
-    "033": "Slate",
-    "040": "Poppy",
-    "050": "Denim",
-    "051": "Pine",
-    "052": "Caramel",
-    "060": "Ocean",
-    "061": "Chestnut",
-    "062": "Wine",
-    "063": "Teal",
-    "070": "Plum",
-    "071": "Sage",
-    "080": "Navy",
-    1001: "Graphite",
-    1002: "Lilac",
-    1003: "Amber",
-  },
-  Bottoms: {
-    // Classic jeans already include separate fabric, leather and metal colors.
-    "011": "Olive",
-    "012": "Azure",
-    "020": "Charcoal",
-    "040": "Aubergine",
-    "041": "Cocoa",
-    "042": "Teal",
-    "043": "Garnet",
-    "050": "Lake",
-    "060": "Wine",
-    "070": "Sage",
-    "080": "Midnight",
-    1001: "Rose",
-    1002: "Plum",
-  },
-  Onepiece: {
-    "010": "Berry",
-    "011": "Jade",
-    "012": "Amber",
-    "020": "Midnight",
-    "021": "Scarlet",
-    "022": "Grape",
-    "030": "Rose",
-    "040": "Ocean",
-    1001: "Charcoal",
-    1002: "Denim",
-  },
-  Outerwear: {
-    "010": "Caramel",
-    "011": "Ice",
-    "012": "Graphite",
-    "013": "Jade",
-    "014": "Lilac",
-    "015": "Scarlet",
-  },
-  AccessoryArm: { 1001: "Sand", 1002: "Lilac", 1003: "Denim" },
-};
-const palettes = {
-  // These prints already carry their palette. A whole-fabric starter tint
-  // would flatten the separate regions until the first manual color edit.
-  "Tops-Initial_1001": [],
-  "Tops-Initial_063": [],
-  "Onepiece-Initial_022": [],
-  "Outerwear-Initial_010": [],
-  "Bottoms-a51cc1ab976aeefe": ["Sky", "Navy", "Ice"],
-  "Bottoms-3fd6e094d679c1f4": ["Wine", "Rose", "Ivory", "Cream"],
-  "Tops-140": ["Peony"],
-  "Tops-141": ["Lavender"],
-  "Tops-158": ["Ice", "Navy"],
-  "Tops-Initial_1002": ["Lilac", "Mist"],
-  "Onepiece-Initial_1002": ["Denim", "Sky"],
-  "AccessoryArm-Initial_1001": ["Cocoa", "Petal"],
-  "AccessoryArm-Initial_1003": ["Denim", "Ivory"],
-};
+// Current cuts use the colors baked into their authored materials.
 export function defaultTints(row) {
-  if (!row) return {};
-  const [type, number] = row.id.split("-Initial_");
-  const palette = palettes[row.id] ?? [finishesByCut[type]?.[number]];
-  return Object.fromEntries(
-    surfaces(row).flatMap(({ key }, i) =>
-      palette[i] ? [[key, fabrics[palette[i]]]] : [],
-    ),
-  );
+  return { ...row?.defaultTints };
 }
 export function tintAll(p, row, materials, value) {
   for (const key of materialKeys(row)) delete p.tints[key];

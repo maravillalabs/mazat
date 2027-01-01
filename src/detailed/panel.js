@@ -36,7 +36,18 @@ const bodyLabels = {
   tone: "Skin detail",
 };
 
-export function detailedPanel({ root, node, p, stock, change, lib, libraryUrl, options, heading, hexInput }) {
+export function hairMotionPanel({ p, change, options, heading }) {
+  const setting = p.detailed?.hairMotion ?? "auto";
+  heading("Hair motion", setting === "auto" ? hairMotions[hairMotionFor(fullCut(p))] : "");
+  options(
+    Object.entries(hairMotions).map(([value, label]) => ({ value, label })),
+    setting,
+    (id) => change(q => { (q.detailed ??= {}).hairMotion = id; }),
+    "motion-strength hair-motion",
+  );
+}
+
+export function detailedPanel({ root, node, p, stock, change, lib, libraryImage, options, heading, hexInput }) {
   const { body } = stock;
   const r = detailedSettings(body, p.detailed);
   const defaults = detailedDefaults(body);
@@ -94,13 +105,6 @@ export function detailedPanel({ root, node, p, stock, change, lib, libraryUrl, o
     root.lastElementChild.dataset.design = key;
   }
   function hair() {
-    heading("Hair motion", r.hairMotion === "auto" ? hairMotions[hairMotionFor(fullCut(p))] : "");
-    options(
-      Object.entries(hairMotions).map(([value, label]) => ({ value, label })),
-      r.hairMotion,
-      (id) => update((d) => (d.hairMotion = id)),
-      "motion-strength hair-motion",
-    );
     const swatches = hairColors(lib.hair).map((x) => ({ ...x, value: x.label }));
     for (const [key, label, limit] of [
       ["saturation", "Color strength", 100],
@@ -163,7 +167,7 @@ export function detailedPanel({ root, node, p, stock, change, lib, libraryUrl, o
       button.setAttribute("aria-pressed", active === name);
       const img = node("img", "");
       img.alt = "";
-      img.src = libraryUrl(thumb(name));
+      libraryImage(img, thumb(name));
       button.append(img, node("span", "", name));
       button.onclick = () =>
         update((d) => {

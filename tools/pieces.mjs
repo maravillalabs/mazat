@@ -1,7 +1,9 @@
 import { prints, printCuts } from "../src/patterns.js";
+import { fullCuts } from "../src/detailed/settings.js";
+import { assetId, guideFile } from "../src/asset-ids.js";
 import { canSeparate, defaultSide } from "../src/sides.js";
 import { clothes } from "../src/pieces.js";
-import { bald, hairChoice, hairStyle } from "../src/hair.js";
+import { bald, hairStyle, selectCut } from "../src/hair.js";
 import {
   wardrobeCatalog,
   defaultTints,
@@ -18,11 +20,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const maleTank = (id, body) => id === "InnerTop-003" && body === "Male";
-export const labelFor = (x, body) => maleTank(x.id, body) ? "Ribbed tank" : cutName(x);
-const finishLabel = (x, body) => maleTank(x.id, body) ? "Ribbed tank" : garmentName(x);
-export const previewPath = (id, body) =>
-  "pieces/" + id + (maleTank(id, body) ? "-male" : "") + ".webp";
+export const labelFor = x => cutName(x);
+const finishLabel = x => garmentName(x);
+export const previewPath = id => fullCuts.has(id) ? guideFile(id, "webp") : "pieces/" + id + ".webp";
 const preview = (id, body) => id === bald ? null :
   path.join(root, "public/library", previewPath(id, body));
 
@@ -34,12 +34,18 @@ export async function catalogRows() {
     if (error.code !== "ENOENT") throw error;
     throw Error("Missing public/library/pieces/index.json. Use the full Mazat folder with its matching public/library for fitted assets.");
   }
-  return wardrobeCatalog(JSON.parse(raw));
+  return wardrobeCatalog(JSON.parse(raw)).filter(x => x.parts || x.guide);
 }
 
 export const normalize = text => text.toLowerCase().replace(/[-_\s]+/g, " ").trim();
 
-const accessoryNames = {
+const aliases = {
+  "Tops-Crew": ["t shirt", "tshirt", "crewneck", "basic tee", "classic tee", "crew neck"],
+  "Tops-Scoop": ["t shirt", "tshirt", "scoop neck", "fitted tee"],
+  "Bottoms-Denim": ["classic jeans", "dark jeans", "black jeans", "denim"],
+  "Bottoms-Tailored": ["chinos", "slacks", "dress pants"],
+  "Bottoms-Turnup": ["cutoffs", "cutoff shorts"],
+  "Bottoms-Sport": ["gym shorts", "sport shorts"],
   "AccessoryArm-Orbit": ["wristwatch", "wrist watch"],
   "AccessoryArm-Velocity": ["detached sleeves", "arm sleeves"],
   "AccessoryArm-Kite": ["detached sleeves", "flared sleeves"],
@@ -53,17 +59,24 @@ const accessoryNames = {
 
 // Both agent searches share the editor's normalized slots, labels, finishes
 // and body filters, including pieces with legacy filenames.
+function identity(row) {
+  return assetId(row.parts ? "wear" : "hair", row.id);
+}
 export function matchingRows(entries, { slot = "", body, query = "" }) {
   const needle = normalize(query);
+  // "Combat shirt" also contains the substring "t shirt".
+  const tee = ["t shirt", "tshirt", "tee"].includes(needle);
   const category = Object.entries(clothes).find(([, label]) => normalize(label) === normalize(slot))?.[0] ?? slot;
   const ranked = [];
   for (const x of entries) {
-    if (x.hidden || (category && x.slot.toLowerCase() !== category.toLowerCase()) || !fits(x, body)) continue;
+    const exact = x.id.toLowerCase() === query.toLowerCase() || identity(x) === query;
+    if (tee && x.parts && ![garmentName(x), cutName(x)].some(s => /\b(?:tee|t[ -]?shirt)\b/i.test(s))) continue;
+    if ((category && x.slot.toLowerCase() !== category.toLowerCase()) || !fits(x, body)) continue;
     const labels = x.parts
       ? [labelFor(x, body), garmentName(x)]
       : [hairStyle(x).label, hairStyle(x).group, x.label];
-    const score = x.id.toLowerCase() === query.toLowerCase() ? 0
-      : labels.some(name => name && normalize(name).includes(needle)) || accessoryNames[x.id]?.includes(needle) ? 1
+    const score = exact ? 0
+      : labels.some(name => name && normalize(name).includes(needle)) || aliases[x.id]?.includes(needle) ? 1
       : normalize(x.id).includes(needle) ? 2
       : x.parts && surfaces(x).some(m => normalize(m.label).includes(needle)) ? 3
       : null;
@@ -72,11 +85,17 @@ export function matchingRows(entries, { slot = "", body, query = "" }) {
   ranked.sort((a, b) => a.score - b.score || hairStyle(a.x).order - hairStyle(b.x).order);
   const seen = new Set();
   return ranked.map(r => r.x).filter((x) => {
-    const id = x.parts ? (x.family ?? x.id) : hairChoice(x).ids[0];
+    const id = x.parts ? (x.family ?? x.id) : x.id;
     if (seen.has(id)) return false;
     seen.add(id);
     return true;
   });
+}
+
+function cutSelection(id) {
+  const recipe = {};
+  selectCut(recipe, id);
+  return recipe;
 }
 
 export async function listPieces({ slot = "", body, query = "", offset = 0, compact = false } = {}) {
@@ -91,6 +110,7 @@ export async function listPieces({ slot = "", body, query = "", offset = 0, comp
     ...(found.length ? {} : { hint: "Try one broader search term or browse the slot without a query. Check the thumbnail before choosing a nearby cut." }),
     items: page.map((x) => ({
       id: x.id,
+      assetId: identity(x),
       label: x.parts ? labelFor(x, body) : hairStyle(x).label,
       slot: x.slot,
       ...(compact
@@ -105,6 +125,7 @@ export async function listPieces({ slot = "", body, query = "", offset = 0, comp
             patterns: printCuts.includes(x.id) ? Object.keys(prints) : undefined,
             finishes: finishes(entries, x, body).map((r) => ({
               id: r.id,
+              assetId: identity(r),
               label: finishLabel(r, body),
               preview: preview(r.id, body),
               dyes: dyeOptions(r),
@@ -115,7 +136,8 @@ export async function listPieces({ slot = "", body, query = "", offset = 0, comp
             group: hairStyle(x).group,
             aliases: hairStyle(x).ids.filter((id) => id !== x.id),
           }),
-      field: x.parts ? "wear" : "locks",
+      field: x.parts ? "wear" : x.id === bald || x.id.startsWith("AllHair-") ? "locks" : "style",
+      ...(!x.parts && { set: cutSelection(x.id) }),
       preview: preview(x.id, body),
     })),
   };

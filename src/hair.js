@@ -1,21 +1,8 @@
 import groups from "./hairstyles.json" with { type: "json" };
-import { canonicalCut, detailed } from "./detailed/settings.js";
+import { canonicalCut, fullCuts } from "./detailed/settings.js";
 
 export const bald = "Bald";
-export const defaultScalp = "Base-Default";
-
-export function normalizeHair(project) {
-  if (project.build === detailed && project.locks?.AllHair) {
-    const id = canonicalCut(project.locks.AllHair);
-    if (id !== project.locks.AllHair) return { ...project, locks: { ...project.locks, AllHair: id } };
-  }
-  if (project.locks?.AllHair === "AllHair-high-medium")
-    return { ...project, locks: { ...project.locks, AllHair: "AllHair-high-short" } };
-  if (project.locks?.AllHair !== "AllHair-3ca2030c14e052a4") return project;
-  return { ...project, locks: { ...project.locks, AllHair: "AllHair-229" } };
-}
-
-// IDs stay valid for projects and agents. Collapse only verified copies.
+// Historical IDs are lookup keys only. No old meshes or textures are loaded.
 const index = new Map();
 for (const [slot, styles] of Object.entries(groups)) {
   for (const [group, entries] of Object.entries(styles)) {
@@ -36,25 +23,91 @@ export function hairStyle(row) {
     }
   );
 }
-// The coiled bun is a subset of Twisted bun without the extra side lock.
-// Share a picker tile while preserving the exact mesh in older projects.
-export function hairChoice(row) {
-  const info = hairStyle(row);
-  return info.ids[0] === "AllHair-d8ef7bb1655122d1"
-    ? index.get("AllHair-9d94523aea539770")
-    : info;
+export function hairRack(rows) {
+  return rows.filter(row => fullCuts.has(row.id)).map(row => ({
+    ...row, ...hairStyle(row), label: fullCuts.get(row.id).label,
+  })).sort((a, b) => a.order - b.order);
 }
-export function hairRack(rows, selected, full = false) {
-  const found = new Map();
-  for (const row of rows) {
-    const info = full ? hairStyle(row) : hairChoice(row);
-    const key = info.ids[0];
-    if (!found.has(key) || row.id === selected ||
-        (row.id === key && found.get(key).id !== selected))
-      found.set(key, { ...row, ...info });
+
+export function selectCut(p, id) {
+  if (id === bald || id.startsWith("AllHair-")) p.locks = { AllHair: id };
+  else {
+    p.style = id;
+    p.locks = {};
   }
-  return [...found.values()].sort((a, b) => a.order - b.order);
 }
+
+// Most saved projects have a complete cut. For pre-guide combinations,
+// prioritize the tied silhouette, then the back length, then the bangs.
+// A project containing only a small accent retains its starter cut.
+const byLabel = new Map([...fullCuts.values()].map(cut => [cut.label, cut.id]));
+function closestCut(locks) {
+  const tied = index.get(locks.Tied);
+  const back = index.get(locks.Back);
+  const front = index.get(locks.Front);
+  if (tied) {
+    const name = tied.label;
+    if (tied.group === "Buns")
+      return /buns|Twin/.test(name) ? "Double buns" : /Coil|Loop/.test(name) ? "Coiled bun" : "High bun";
+    if (tied.group === "Twin tails" || /twins|tails|Twin|Double/.test(name))
+      return /Low/.test(name) ? "Low pigtails" : /Short|Bob/.test(name) ? "Short pigtails" :
+        /High/.test(name) ? "High pigtails" : "Twin tails";
+    if (/Low/.test(name)) return "Low pony";
+    if (/Spiky|tuft|spikes|Sprout|Wild/.test(name)) return "Warrior tail";
+    return /waves/.test(name) ? "Loose waves" : "Sleek pony";
+  }
+  if (back) {
+    const name = back.label;
+    if (byLabel.has(name)) return name;
+    if (back.group === "Tied back")
+      return /Twist/.test(name) ? "Twisted bun" : /Undercut/.test(name) ? "Taper fade" :
+        /Twin/.test(name) ? "Twin tails" : /pony/.test(name) ? "Sleek pony" : "High bun";
+    if (back.group === "Braids") return "Braided bob";
+    if (back.group === "Crops")
+      return /Tapered/.test(name) ? "Taper fade" : /Neat/.test(name) ? "Neat side part" :
+        /Tousled|Shaggy/.test(name) ? "Tousled shag" : /Pointed|V-shaped/.test(name) ? "Spiky mullet" : "Soft crop";
+    if (back.group === "Bobs")
+      return /Flared|Flipped|Rolled/.test(name) ? "Curved bob" : /Choppy|Shaggy/.test(name) ? "Wavy bob" :
+        front?.group === "Parted bangs" ? "Parted bob" : "Classic bob";
+    if (/waves/.test(name)) return "Loose waves";
+    if (/Hime|hime/.test(front?.label)) return "Hime cut";
+    return front?.group === "Blunt bangs" || /Long straight/.test(name) ? "Straight fringe" : "Long layers";
+  }
+  if (front) {
+    if (byLabel.has(front.label)) return front.label;
+    if (/hime/i.test(front.label)) return "Hime cut";
+    return { "Blunt bangs": "Straight fringe", "Short bangs": "Soft crop", "Layered bangs": "Layered crop",
+      "Parted bangs": "Curtain part", "Side bangs": "Swept bob", Tousled: "Windswept spikes" }[front.group];
+  }
+}
+
+export function normalizeHair(project, changes) {
+  const locks = project.locks;
+  if (project.base === "import" || !locks || typeof locks !== "object" || Array.isArray(locks)) return project;
+  const keys = Object.keys(locks);
+  if (!keys.length) return project;
+  if (locks.AllHair === bald) {
+    if (keys.length !== 1) throw Error("Bald cannot be combined with other hair pieces.");
+    return project;
+  }
+  const selected = canonicalCut(locks.AllHair);
+  for (const key of keys) {
+    if (key === "AllHair" && fullCuts.has(selected)) continue;
+    if (index.get(locks[key])?.slot !== key) throw Error("Unknown part: " + key);
+  }
+  const narrow = locks.Base === "Base-001";
+  if (keys.every(k => k === "AllHair" || (k === "Base" && narrow)) &&
+      (!selected || (selected === locks.AllHair && selected.startsWith("AllHair-")))) return project;
+  const id = selected ?? byLabel.get(closestCut(locks)) ?? project.style;
+  const next = { ...project };
+  if (id) selectCut(next, id);
+  else next.locks = {};
+  if (narrow) next.locks.Base = "Base-001";
+  if (keys.some(k => k !== "AllHair" && k !== "Base"))
+    changes?.push({ replaced: { ...locks }, selected: id, label: fullCuts.get(id)?.label });
+  return next;
+}
+
 const palette = [
   "Black",
   "Cool Gray",

@@ -1,4 +1,5 @@
-import { listPieces, pieceArgs } from "./pieces.mjs";
+import { catalogRows, listPieces, pieceArgs } from "./pieces.mjs";
+import { assetId, readProjectIds, storedProject } from "../src/asset-ids.js";
 import { findArgs, findAssets, tagNames } from "./find.mjs";
 import { prints, printCuts, printHats } from "../src/patterns.js";
 import { traits } from "../src/traits.js";
@@ -12,7 +13,7 @@ import {
   defaultPreset,
 } from "../src/physiques.js";
 import { hairStyle, hairColors, normalizeHair } from "../src/hair.js";
-import { defaultTints, normalizeOutfit, wardrobeCatalog, fabrics } from "../src/wardrobe.js";
+import { defaultTints, restoreOutfit, wardrobeCatalog, fabrics } from "../src/wardrobe.js";
 import { visiblePresets as presets, ranges, shadowColors, exportShader, shaderName, shadingFor } from "../src/shading.js";
 import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
@@ -20,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { templates, fromTemplate } from "../src/templates.js";
 import {
   cast,
-  brows,
+  browStyles,
   irises,
   features,
   project,
@@ -59,6 +60,10 @@ export async function availableOptions(fields = []) {
   }));
 }
 
+function presetIds(family, body, group) {
+  return Object.fromEntries(Object.keys(group).map(name => [name, assetId("physique", [family, body, name].join("."))]));
+}
+
 async function catalog() {
   const lib = await index();
   if (lib.importOnly)
@@ -72,6 +77,8 @@ async function catalog() {
       usage:
         "Use inputVrm with a path to a self-contained VRM 1.0. Inspect that file for material indices before choosing tints. Starters require a local library.",
     };
+  // Legacy prints can still be loaded by ID on existing characters.
+  const current = new Set((await catalogRows()).filter(r => r.parts && !r.hidden).map(r => r.id));
   const rigs = cast.map(({ id, body, style, tone, color }) => ({
     id,
     body,
@@ -121,6 +128,7 @@ async function catalog() {
           {
             defaults: detailedDefaults(body),
             presets,
+            presetIds: presetIds(detailed, body, presets),
             ranges: Object.fromEntries(Object.keys(presets.Athletic).map((k) => [k, detailedLimits(k)])),
           },
         ]),
@@ -136,6 +144,7 @@ async function catalog() {
           {
             default: defaultPreset(body),
             presets: physiques[body],
+            presetIds: presetIds("Sculpt", body, physiques[body]),
             groups: sculptGroups(body),
           },
         ]),
@@ -145,16 +154,16 @@ async function catalog() {
     rigs,
     fabrics,
     patterns: {
-      pieces: printCuts,
+      pieces: printCuts.filter(id => current.has(id)),
       hat: printHats,
       choices: Object.fromEntries(Object.entries(prints).map(([k, [label]]) => [k, label])),
       usage:
-        'Set patterns by equipped piece ID, e.g. {"Tops-OCP":"tiger","hat":"tiger"}. Omit for the original fabric.',
+        'Set patterns by equipped piece ID, e.g. {"Tops-Recon":"tiger","hat":"tiger"}. Omit for the original fabric.',
     },
     preserveFullBody:
       "Optional boolean for fitted characters. Set true to keep all skin beneath clothes in the VRM. This can expose clipping in motion.",
     fittedParts:
-      "Start with --find or find_assets. Merge selected set fields by slot. A new wear replaces the whole outfit. For clothing finishes and dye keys use --pieces ID --details or list_pieces. Use that finish's dyes[].key in tints or textures. materials[].key edits a whole surface. Keep textureLayouts and existing artwork when editing. Anime hair uses a complete cut or Bald. For mixed pairs and placement see examples/asymmetric.json.",
+      "Start with --find or find_assets. Merge selected set fields by slot. A new wear replaces the whole outfit. For clothing finishes and dye keys use --pieces ID --details or list_pieces. Use that finish's dyes[].key in tints or textures. materials[].key edits a whole surface. Keep textureLayouts and existing artwork when editing. Every native build uses one complete cut or Bald. For mixed pairs and placement see examples/asymmetric.json.",
     shading: {
       presets,
       ranges,
@@ -191,17 +200,35 @@ async function catalog() {
     ...Object.fromEntries(Object.entries(traits).map(([k, v]) => [k, ["none", ...Object.keys(v)]])),
     toenails: "none or #RRGGBB",
     hair: hairColors(lib.hair).map((h) => h.label),
-    brows,
+    brows: browStyles.map(row => row.mask),
+    browStyles: Object.fromEntries(browStyles.map(({ name, mask }) => [name, mask])),
     irises,
     features,
     usage:
-      "To edit your own model, supply inputVrm with a VRM 1.0 file path instead of a starter. Set template to a template id and override individual fields. Set body to Female or Male for a plain starter. Plain starters default to AnimeDetailed (Anime) with AAA Anime shading. Templates keep their authored build. Use AnimeDetailed for makeup, detailed face designs and full cuts with motion. Use --list templateIndex for starters, --list tags for the vocabulary and --find or MCP find_assets for compact matches. For mixed pairs keep the primary item under wear or the relevant trait and put only the opposite ID in pairs. See examples/asymmetric.json. Set build to PS2 for faceted geometry and retro lighting. Set build to Chibi for compact proportions and mobile VRM export. All share the wardrobe. Use rig IDs for base and style (hair mesh). Choose clothing with wear and list_pieces. Use Onepiece for a dress or costume. Use a tone number from skinTones or fantasySkinTones, hair label, browColor (#RRGGBB or hair to follow hair color), eyeColor and lip hex and values from -100 to 100. For legacy controls use an iris name and brow number. tints maps material keys to hex. Use hat for headwear and hatColors to override primary, secondary and tertiary colors as #RRGGBB. Use optics with ach, highcut, covered or maritime. Set opticsRaised to true to stow. Choose comms for headset, earpiece or none. Use eyewear and covering separately, with optional eyewearColors and coveringColors as for hats. Set eyewearSide to left or right for patch, medical or monocle. Stow optics with eyewear or gas mask. Set paintStrength from 0 to 100 for camo or grime. With ears, earColors accepts primary (fur), secondary (inner ear) and tertiary (tuft) as #RRGGBB.",
+      "To edit your own model, supply inputVrm with a VRM 1.0 file path instead of a starter. Set template to a template id and override individual fields. Set body to Female or Male for a plain starter. Plain starters default to AnimeDetailed (Anime) with AAA Anime shading. Templates keep their authored build. Use AnimeDetailed for makeup and detailed face designs. Every native build supports complete cuts with motion. Use --list templateIndex for starters, --list tags for the vocabulary and --find or MCP find_assets for compact matches. For mixed pairs keep the primary item under wear or the relevant trait and put only the opposite ID in pairs. See examples/asymmetric.json. Set build to PS2 for faceted geometry and retro lighting. Set build to Chibi for compact proportions and mobile VRM export. All share the wardrobe. Use rig IDs for base and style (hair mesh). Choose clothing with wear and list_pieces. Use Onepiece for a dress or costume. Use a tone number from skinTones or fantasySkinTones, hair label, browColor (#RRGGBB or hair to follow hair color), eyeColor and lip hex and values from -100 to 100. For Chibi and PS2 use an iris name and a brow number from browStyles. tints maps material keys to hex. Use hat for headwear and hatColors to override primary, secondary and tertiary colors as #RRGGBB. Use optics with ach, highcut, covered or maritime. Set opticsRaised to true to stow. Choose comms for headset, earpiece or none. Use eyewear and covering separately, with optional eyewearColors and coveringColors as for hats. Set eyewearSide to left or right for patch, medical or monocle. Stow optics with eyewear or gas mask. Set paintStrength from 0 to 100 for camo or grime. With ears, earColors accepts primary (fur), secondary (inner ear) and tertiary (tuft) as #RRGGBB.",
   };
 }
+// Keep legacy project and bundled outfit defaults when a build is omitted.
+function briefBuild(input) {
+  if (input.build || input.version || input.inputVrm || input.base === "import")
+    return input.build;
+  if (input.template !== undefined)
+    return templates.find(t => t.id === input.template)?.recipe.build;
+  const legacy = (input.sculpt && !input.detailed) ||
+    (input.base && !input.outfit && !input.wear) ||
+    Object.keys(input.locks ?? {}).some(key => key !== "AllHair") ||
+    (input.outfit && input.outfit !== "none" && !input.wear);
+  return legacy ? "Sculpt" : detailed;
+}
+
 export async function renderCharacter(input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw Error("Expected a JSON object.");
-  const { body, template, inputVrm, ...options } = input;
+  const build = briefBuild(input);
+  // Short briefs can supply a physique UUID without an explicit rig.
+  const starter = input.body === "Male" ? "Rimor" : "Yvette-Proto";
+  const initial = input.template === undefined ? null : fromTemplate(input.template);
+  const { body, template, inputVrm, ...options } = readProjectIds(input, initial?.base ?? starter);
   // Validate before merging defaults so invalid fields cannot silently disappear.
   if (options.shading !== undefined) shadingFor(options);
   const lib = await index();
@@ -239,15 +266,10 @@ export async function renderCharacter(input) {
     );
   if (body && !["Female", "Male"].includes(body))
     throw Error("Choose Female or Male.");
-  const starter = body === "Male" ? "Rimor" : "Yvette-Proto";
   // Full saved projects, old modular hair and bundled outfits use their
   // original build. New briefs and preset templates use the public styles.
   if (!input.version && template === undefined && options.base !== "import") {
-    const legacy = (options.sculpt && !options.detailed) ||
-      (options.base && !options.outfit && !options.wear) ||
-      Object.keys(options.locks ?? {}).some((key) => key !== "AllHair") ||
-      (options.outfit && options.outfit !== "none" && !options.wear);
-    options.build ??= legacy ? "Sculpt" : detailed;
+    options.build ??= build;
     if (options.build === detailed) options.shading = { preset: "AAA Anime", ...options.shading };
   }
   const useSculptStarter =
@@ -258,7 +280,7 @@ export async function renderCharacter(input) {
     !options.outfit;
   const recipe =
     template !== undefined
-      ? fromTemplate(template)
+      ? initial
       : useSculptStarter
         ? options.build === detailed
           ? detailedStarter(starter)
@@ -314,6 +336,20 @@ export async function renderCharacter(input) {
       options.values = { ...recipe.values, ...options.values };
   }
   if (useSculptStarter && options.style && !options.locks) recipe.locks = {};
+  // A search result for a shared design contains the Anime selector.
+  // Resolve it on short compact-build briefs as well. Explicit brow choices
+  // and complete saves always win, including an explicit zero for Base.
+  const requested = options.detailed?.brow;
+  if (!input.version && ["Chibi", "PS2"].includes(options.build ?? recipe.build) &&
+      requested && options.brow === undefined) {
+    const mask = requested === "base" ? 0 : browStyles.find(b => b.id === requested)?.mask;
+    if (mask === undefined)
+      throw Error("That brow is exclusive to Anime. Use --list browStyles for Chibi and PS2.");
+    options.brow = mask;
+    const { brow, ...rest } = options.detailed;
+    if (Object.keys(rest).length) options.detailed = rest;
+    else delete options.detailed;
+  }
   Object.assign(recipe, options);
   if (recipe.build === detailed) {
     const sex = cast.find((m) => m.id === recipe.base)?.body;
@@ -321,7 +357,6 @@ export async function renderCharacter(input) {
     if (Object.keys(recipe.locks ?? {}).some((k) => k !== "AllHair") && !input.version)
       throw Error("Anime uses complete hairstyles. Use locks.AllHair or style.");
   }
-  Object.assign(recipe, normalizeHair(normalizeOutfit(recipe)));
   const cache = new Map();
   function load(file) {
     if (!cache.has(file))
@@ -331,6 +366,8 @@ export async function renderCharacter(input) {
       );
     return cache.get(file);
   }
+  const wardrobeChanges = [], hairChanges = [];
+  Object.assign(recipe, normalizeHair(await restoreOutfit(recipe, load, wardrobeChanges), hairChanges));
   // New briefs use today's panels, just like selecting a piece in the editor.
   // An unmarked, versioned save may have artwork painted on the original cut.
   const chooseLayout = !input.version && options.textureLayouts === undefined && recipe.base !== "import";
@@ -346,7 +383,7 @@ export async function renderCharacter(input) {
         if (row?.previousLayout) (recipe.textureLayouts ??= {})[row.id] = 2;
   }
   const bytes = await compose(recipe, lib, load);
-  return { recipe, bytes };
+  return { recipe, bytes, ...(wardrobeChanges.length && { wardrobeChanges }), ...(hairChanges.length && { hairChanges }) };
 }
 
 export async function createCharacter(input, stem = "avatar") {
@@ -354,7 +391,7 @@ export async function createCharacter(input, stem = "avatar") {
     throw Error(
       "Output name must contain 1–60 letters, digits, underscores or hyphens.",
     );
-  const { recipe, bytes } = await renderCharacter(input);
+  const { recipe, bytes, wardrobeChanges, hairChanges } = await renderCharacter(input);
   const { doc } = readAvatar(bytes);
   const folder = path.join(root, "exports");
   await mkdir(folder, { recursive: true });
@@ -362,7 +399,7 @@ export async function createCharacter(input, stem = "avatar") {
   const projectPath = path.join(dest, stem + ".avatar.json"),
     vrm = path.join(dest, stem + ".vrm");
   try {
-    await writeFile(projectPath, JSON.stringify(recipe, null, 2) + "\n", {
+    await writeFile(projectPath, JSON.stringify(storedProject(recipe), null, 2) + "\n", {
       flag: "wx",
     });
     await writeFile(vrm, bytes, { flag: "wx" });
@@ -376,6 +413,8 @@ export async function createCharacter(input, stem = "avatar") {
     const hair = detailedHairReport(result.doc);
     return {
       project: projectPath,
+      ...(wardrobeChanges && { wardrobeChanges }),
+      ...(hairChanges && { hairChanges }),
       vrm,
       bytes: bytes.length,
       build: doc.asset.extras?.mazatBuild ?? recipe.build,

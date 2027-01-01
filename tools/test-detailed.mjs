@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assetId, guideFile } from "../src/asset-ids.js";
 import { test } from "node:test";
 import { existsSync, readFileSync } from "node:fs";
 import { decode } from "fast-png";
@@ -6,6 +7,7 @@ import { compose } from "../src/compose.js";
 import { readAvatar, detailedHairReport } from "../src/avatar.js";
 import { stream } from "../src/fit.js";
 import { normalizeHair } from "../src/hair.js";
+import { assets } from "../src/detailed/assets.js";
 import { loadGuide } from "../src/detailed/hair/guide.js";
 import { fromTemplate, templates } from "../src/templates.js";
 import { exportShader, shaderChoices, shadingFor } from "../src/shading.js";
@@ -112,14 +114,15 @@ test("Retired Anime cuts resolve on open without altering Classic or losing manu
     assert.equal(p.locks.AllHair, old);
     assert.equal(normalizeHair(next), next);
     const classic = { ...p, build: "Sculpt" };
-    assert.equal(normalizeHair(classic), classic);
+    for (const build of ["Sculpt", "PS2", "Chibi"])
+      assert.deepEqual(normalizeHair({ ...classic, build }), { ...next, build });
   }
 });
 
 test("Anime loads just the selected guide, retries a failed read and shares the in-flight request", async () => {
   let reads = 0;
   const read = async (path) => {
-    assert.equal(path, "detailed/hair/Ella.bin");
+    assert.equal(path, guideFile("Ella"));
     if (!reads++) throw Error("Interrupted load");
     return load(path);
   };
@@ -130,7 +133,17 @@ test("Anime loads just the selected guide, retries a failed read and shares the 
   assert.ok(a.paint.reflection && a.paint.depth.some((n) => n >= 72), "Missing reflected light palette");
   assert.ok(a.paint.line.data.some((n) => n > 0));
   assert.equal(a.reflection[0], 137);
-  await assert.rejects(loadGuide("Rimor", () => load("detailed/hair/Ella.bin")), /Mismatched Anime/);
+  await assert.rejects(loadGuide("Rimor", () => load(guideFile("Ella"))), /Mismatched Anime/);
+});
+
+test("eye displacement caches are shared within a library and isolated between revisions", async () => {
+  const recipe = { sex: "F", eye: "round", values: {} };
+  const first = async file => load(file);
+  const other = async file => load(file);
+  const [a, b, c] = await Promise.all([assets(first, recipe), assets(first, recipe), assets(other, recipe)]);
+  assert.ok(a.eyes.shapes.base.length);
+  assert.equal(a.eyes, b.eyes);
+  assert.notEqual(a.eyes.shapes.base.buffer, c.eyes.shapes.base.buffer);
 });
 
 test("Detailed designs resolve to the same menus and previews used by the fitting worker", () => {
@@ -152,7 +165,7 @@ test("Detailed designs resolve to the same menus and previews used by the fittin
   assert.equal(new Set(main.map((c) => c.label)).size, main.length);
   for (const cut of main) {
     assert.equal(cut.id, cut.parent);
-    for (const ext of [".webp", ".bin"]) assert.ok(existsSync("public/library/detailed/hair/" + cut.id + ext), cut.id);
+    for (const ext of ["webp", "bin"]) assert.ok(existsSync("public/library/" + guideFile(cut.id, ext)), cut.id);
   }
   for (const options of [
     { values: { bust: 701 } },
@@ -270,7 +283,7 @@ test("Detailed wardrobe, custom face and dye survive save and live fitting match
   inspect(rebuilt, true);
   assertFreeLengths(rebuilt);
   const tag = rebuilt.doc.asset.extras.mazatHair;
-  assert.equal(tag.style, "AllHair-246");
+  assert.equal(tag.style, assetId("hair", "AllHair-246"));
   assert.equal(tag.motion, "expressive");
   assert.equal(p.detailed.hairMotion, "auto");
   assert.equal(await preview({ settings: { ...p.detailed, hairMotion: "off" }, ...p.values }), undefined);
@@ -579,6 +592,42 @@ test("Detailed Auto bakes the same spring joints and weights as a fixed strength
   assert.equal(hairSprings(tied).filter((s) => s.name.includes("_Tail")).length, 2);
   assert.equal(p.detailed.hairMotion, "auto");
   assert.equal(fixed.locks.AllHair, cut);
+});
+
+test("Anime bakes complexion and skin detail into VRM maps independently of shape IDs and custom art", async () => {
+  const p = detailedStarter("Yvette-Proto");
+  p.shading = { preset: "Simple" }; // Check the base maps independently of AAA lighting.
+  p.preserveFullBody = true;
+  p.detailed.skinColor = "#d8946f";
+  p.detailed.values.tone = 0;
+  const plain = await exportModel(p);
+  const index = (part) => plain.doc.materials.findIndex(m => m.name.includes("_" + part + "_00_SKIN"));
+  const face = index("Face"), body = index("Body");
+  const bytes = (model, i) => textureBytes(model, model.doc.materials[i].pbrMetallicRoughness.baseColorTexture);
+  const skin = image(bytes(plain, face));
+  // The small cheek highlight and the plane under the lower lip survive at zero body detail.
+  const neutral = pixel(skin, 512, 512);
+  assert.ok(pixel(skin, 675, 623)[0] > neutral[0] + 15);
+  assert.ok(pixel(skin, 512, 790)[1] < neutral[1] - 10);
+
+  p.detailed.values.tone = 100;
+  const painted = await exportModel(p);
+  const a = image(bytes(plain, body)), b = image(bytes(painted, body));
+  assert.deepEqual(painted.doc.asset.extras.mazat.shape, plain.doc.asset.extras.mazat.shape);
+  assert.deepEqual(bytes(painted, face), bytes(plain, face));
+  for (const [x, y] of [[335, 1428], [92, 1476], [109, 560], [348, 563], [934, 316], [691, 187]]) {
+    assert.notDeepEqual(pixel(a, x, y), pixel(b, x, y), "missing detail at " + x + "," + y);
+    assert.deepEqual(pixel(a, x, y), pixel(a, 359, 822));
+  }
+  for (let i = 3; i < a.data.length; i += 4)
+    if (a.data[i] !== b.data[i]) assert.fail("Skin detail changed the coverage mask at " + i);
+
+  // Use an already-finished texture as an override. Neither pass should paint it again.
+  for (const i of [face, body]) p.textures[i] = Buffer.from(bytes(painted, i)).toString("base64");
+  p.detailed.skinColor = "#82baba";
+  const custom = await exportModel(p);
+  for (const i of [face, body]) assert.deepEqual(bytes(custom, i), bytes(painted, i));
+  assert.deepEqual(custom.doc.asset.extras.mazat.shape, plain.doc.asset.extras.mazat.shape);
 });
 
 test("Detailed VRM carries the skin, lid ink and cosmetics without changing expressions or drape", async () => {

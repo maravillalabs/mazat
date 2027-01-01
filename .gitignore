@@ -13,9 +13,11 @@ Thumbs.db
 # Keep local character projects, animations and source imports private.
 *.vr*
 *.mazatitem
-!/public/library/items/*.mazatitem
+/public/library/items/
+/public/library/stock/
+/public/library/thumbnails/
+/public/library/hair/
 *.blend*
-!/public/library/stock/data/blendshapevalueset/*.blendshapevalueset
 *.avatar.json
 *.zip
 *.log

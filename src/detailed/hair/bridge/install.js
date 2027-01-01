@@ -92,10 +92,44 @@ function sampler(d, m) {
   const tex = d.textures[m.pbrMetallicRoughness.baseColorTexture.index];
   tex.sampler = d.samplers.push({ ...d.samplers[tex.sampler], magFilter: 9729, minFilter: 9987 }) - 1;
 }
-export async function install(model, p, lib, load, { hat, hood }, changes, shading, manga) {
+// On the compact heads, these fringe tips cover the irises. Offsets are
+// outward and up in millimeters on the unscaled guide. Ease them into
+// the lower rows before fitting so the roots stay put and springs follow.
+const fringeOffsets = {
+  "AllHair-227": {
+    "cheek wing": [14, -7], "cheek feather": [7, -4], "side bend": [9, -8], "high petal": [9, -7],
+  },
+  "AllHair-254": {
+    "inside arc": [7, 18], "inner dagger": [3, 13], "brow hook": [10, 23], "brow slip": [0, 17],
+    "upper sweep": [-3, 6], "leading sweep": [0, 4], "return": [8, -4],
+  },
+};
+function clearEyes({ pos, parts }, id, build) {
+  if (build !== "Chibi" && build !== "PS2") return;
+  if (id === "AllHair-227" && build !== "Chibi") return;
+  const shifts = fringeOffsets[id];
+  if (!shifts) return;
+  for (const part of parts) {
+    const shift = shifts[part.name.replace(/ -?1$/, "")];
+    if (!shift || part.length < 2) continue;
+    const dx = /-1$/.test(part.name) ? -shift[0] : shift[0];
+    for (let row = 0; row < part.length; row++) {
+      const start = part.start + row * part.stride;
+      const t = Math.max(0, (row / (part.length - 1) - 0.3) / 0.7);
+      const weight = t * t * (3 - 2 * t) * 0.001;
+      for (let i = start; i < start + part.stride; i += 3) {
+        pos[i] += weight * dx;
+        pos[i + 1] += weight * shift[1];
+      }
+    }
+  }
+}
+
+export async function install(model, p, lib, load, { hat, hood, fittedHood }, changes, shading, manga) {
   const d = model.doc;
   if (p.locks?.AllHair === "Bald") return clearHairSprings(d);
   const locks = { AllHair: p.locks?.AllHair || p.style };
+  if (p.locks?.Base === "Base-001") locks.Base = p.locks.Base;
   const row = byCut(locks.AllHair);
   const { saturation, tips, reach, shine } = p.detailed;
   const color = lib.hair.find((x) => x.label === p.hair);
@@ -104,21 +138,22 @@ export async function install(model, p, lib, load, { hat, hood }, changes, shadi
   const wig = d.meshes[node.mesh];
   const locksOnly = (q) =>
     materialRole(d.materials[q.material].name) === "hair" && !d.materials[q.material].extras?.ornament;
-  const id = wig.primitives.find(locksOnly)?.material;
+  const id = d.materials.findIndex(m => materialRole(m.name) === "hair" && !m.extras?.ornament);
   const scalp = d.materials.findIndex((o) => o.name.includes("_HairBack_"));
-  if (id == null || scalp < 0) throw Error("This starter is missing a full hairstyle material.");
+  if (id < 0 || scalp < 0) throw Error("This starter is missing a full hairstyle material.");
   const frame = scalpFrame(model);
   frame.layer = dressMode(p.wear) || frame.layer;
   const guide = await loadGuide(row.id, load);
   const mesh = instance(guide, p.values);
+  clearEyes(mesh, row.id, p.build);
   const arrays = fit(mesh, frame),
     mat = d.materials[id],
     tone = p.tints[id] || color?.color || "#30272e";
   const motion = springHair(model, frame, row, mesh, arrays, p);
   const st = shading || { ...presets.Anime, preset: "Anime" };
-  const q = attach(model, arrays, id, changes && st.preset !== "Manga" ? guide.paint.line : null);
+  const q = attach(model, arrays, id, changes && st.preset !== "Manga" && p.build !== "PS2" ? guide.paint.line : null);
   wig.primitives = [q, ...wig.primitives.filter((x) => !locksOnly(x))];
-  if (hat || p.comms === "headset") seatCover(model, hat, p.comms, p.optics, p.opticsRaised, hood);
+  if (hat || p.comms === "headset") seatCover(model, hat, p.comms, p.optics, p.opticsRaised, hood, fittedHood);
   if (changes) {
     const accent = lib.hair.find((x) => x.label === tips)?.color || null;
     const sheet = dyeLocks(guide, tone, st.hair, accent, reach, saturation, shine);
@@ -126,7 +161,9 @@ export async function install(model, p, lib, load, { hat, hood }, changes, shadi
     sampler(d, mat);
     if (!p.textures[id]) changes.set(id, st.preset === "Manga" ? manga(sheet, mat.name) : sheet);
     if (!p.textures[scalp]) {
-      const png = scalpMap(locks, p.tints[scalp] || tone, saturation);
+      const png = locks.Base && !p.hair && !p.tints[scalp]
+        ? await load("pieces/Scalp-Narrow.png")
+        : scalpMap(locks, p.tints[scalp] || tone, saturation);
       sampler(d, d.materials[scalp]);
       changes.set(scalp, st.preset === "Manga" ? manga(png, d.materials[scalp].name) : png);
     }
@@ -143,7 +180,7 @@ export async function install(model, p, lib, load, { hat, hood }, changes, shadi
       m.outlineWidthMode = "worldCoordinates";
       m.outlineWidthFactor = (style.outlineWidthFactor * st.outline) / 100;
     }
-    d.asset.extras.mazatHair = {
+    (d.asset.extras ??= {}).mazatHair = {
       style: locks.AllHair,
       color: tone,
       motion,

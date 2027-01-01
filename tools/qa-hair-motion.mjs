@@ -1,10 +1,13 @@
-// Exercise every Anime cut with the same VRM solver as the
+// Exercise every cut with the same VRM solver as the
 // editor. No display, texture decode, captured data or saved characters.
 import { readFileSync } from "node:fs";
 import { Bone, Euler, Group, Matrix4 } from "three";
 import { springRig } from "../src/integration/vrm/springs.mjs";
 import { compose } from "../src/compose.js";
-import { detailedStarter } from "../src/catalog.js";
+import { detailedStarter, project, sculptStarter } from "../src/catalog.js";
+import { selectCut } from "../src/hair.js";
+import { bindMatrices } from "../src/sculpt.js";
+import { stream } from "../src/fit.js";
 import { readAvatar } from "../src/avatar.js";
 import { fullCuts, hairMotionFor } from "../src/detailed/settings.js";
 import { instance, fit, scalpFrame } from "../src/detailed/hair/wear.js";
@@ -14,7 +17,8 @@ import { springHair } from "../src/detailed/hair/motion.js";
 
 const flags = new Set(process.argv.slice(2));
 const full = flags.delete("--full"), verbose = flags.delete("--verbose");
-if (flags.size) throw Error("Usage: npm run qa:hair -- [--full] [--verbose]");
+const compact = flags.delete("--compact");
+if (flags.size) throw Error("Usage: npm run qa:hair -- [--compact] [--full] [--verbose]");
 const load = async (path) => new Uint8Array(readFileSync("public/library/" + path));
 const lib = JSON.parse(new TextDecoder().decode(await load("index.json")));
 const cuts = [...fullCuts.values()];
@@ -57,8 +61,16 @@ function rig(doc) {
 async function measure(doc, { skin, hairBind, skinIndex, skinWeight, position }, previous, fps) {
   const { bones, tick } = rig(doc);
   const entries = skin.joints.map((i) => bones[i]);
-  const mapping = entries.map((b) => {
+  const inverse = entries.map((_, j) => new Matrix4().fromArray(hairBind, j * 16));
+  const mapping = skin.joints.map((node) => {
+    let b = bones[node];
     while (b.name.startsWith("Mazat_Hair_")) b = b.parent;
+    // A compact export can omit an unweighted parent from the skin.
+    // Use its actual rest transform as a reference for this test only.
+    if (!previous && !entries.includes(b)) {
+      entries.push(b);
+      inverse.push(b.matrixWorld.clone().invert());
+    }
     return entries.indexOf(b);
   });
   const drivers = new Map();
@@ -75,16 +87,17 @@ async function measure(doc, { skin, hairBind, skinIndex, skinWeight, position },
         drivers.set(slot, p);
       }
       total += w;
-      const old = previous.index[k];
-      delta.set(old, (delta.get(old) || 0) - previous.weight[k]);
-      delta.set(p, (delta.get(p) || 0) + w);
+      if (previous) {
+        const old = previous.index[k];
+        delta.set(old, (delta.get(old) || 0) - previous.weight[k]);
+        delta.set(p, (delta.get(p) || 0) + w);
+      }
     }
     if (Math.abs(total - 1) > 0.0001 || [...delta.values()].some((x) => Math.abs(x) > 1e-6))
       throw Error("Spring changed the no-physics drape");
     if (dynamic) moving.push(j);
   }
   if (!moving.length) throw Error("No moving vertices");
-  const inverse = entries.map((_, j) => new Matrix4().fromArray(hairBind, j * 16));
   const diff = entries.map(() => new Float64Array(16)), a = new Matrix4(), b = new Matrix4();
   const active = Array.from(drivers);
   function deviation() {
@@ -116,7 +129,8 @@ async function measure(doc, { skin, hairBind, skinIndex, skinWeight, position },
     tick(i / fps, 1 / fps);
     if (i < fps * 1.25 && i % Math.max(1, fps / 15) === 0) peak = Math.max(peak, deviation());
   }
-  return { rest, peak, settled: deviation(), driven: drivers.size, added: entries.length - previous.count };
+  const added = previous ? skin.joints.length - previous.count : mapping.filter((p, i) => i !== p).length;
+  return { rest, peak, settled: deviation(), driven: drivers.size, added };
 }
 
 const cases = [["auto", 0, 0, 60]];
@@ -129,7 +143,47 @@ if (full) cases.push(
   ["subtle", -100, -100, 30], ["expressive", 100, 100, 60],
 );
 let count = 0, high = 0, settled = 0, flagged = 0, maxDrift = 0;
+function stable(r) {
+  return r.rest < 0.01 && r.peak > 0.01 && r.peak < 90 && r.settled < 1;
+}
+function record(r, ok, ...label) {
+  if (verbose || !ok)
+    console.log(...label, r.driven + "/" + r.added, ...[r.rest, r.peak, r.settled].map((v) => v.toFixed(3)));
+  count++;
+  if (!ok) flagged++;
+  high = Math.max(high, r.peak);
+  settled = Math.max(settled, r.settled);
+}
+// The compact builds retarget and reduce the mesh after fitting. Reload the
+// final file so offsets, pruned joints and weights come from that export.
+async function checkCompact(build, id, row) {
+  const p = build === "Chibi" ? project(id, true) : sculptStarter(id);
+  p.build = build;
+  selectCut(p, row.id);
+  const model = readAvatar(await compose(p, lib, load));
+  const { doc } = model, node = doc.nodes.find((n) => n.name === "Hair");
+  const skin = doc.skins[node.skin];
+  const hair = doc.meshes[node.mesh].primitives.find((q) => q.extras?.mazatDesign?.role === "hair");
+  const a = hair.attributes;
+  const arrays = {
+    skin, hairBind: bindMatrices(model, skin), position: stream(model, a.POSITION),
+    skinIndex: stream(model, a.JOINTS_0), skinWeight: stream(model, a.WEIGHTS_0),
+  };
+  const peaks = [];
+  for (const fps of full ? [30, 60, 120] : [60]) {
+    const r = await measure(doc, arrays, null, fps);
+    peaks.push(r.peak);
+    const drift = Math.max(...peaks) - Math.min(...peaks);
+    maxDrift = Math.max(maxDrift, drift);
+    record(r, stable(r) && drift < 3, build, id, row.id, row.label, fps);
+  }
+}
 for (const id of ["Yvette-Proto", "Rimor"]) {
+  if (compact) {
+    for (const build of ["Chibi", "PS2"])
+      for (const row of cuts) await checkCompact(build, id, row);
+    continue;
+  }
   const p = detailedStarter(id);
   p.detailed.hairMotion = "off";
   const model = readAvatar(await compose(p, lib, load));
@@ -160,7 +214,7 @@ for (const id of ["Yvette-Proto", "Rimor"]) {
       const previous = neutral.get(key);
       const { doc, arrays } = fitted(mesh, motion);
       const r = await measure(doc, arrays, previous, fps);
-      let ok = r.rest < 0.01 && r.peak > 0.01 && r.peak < 90 && r.settled < 1;
+      let ok = stable(r);
       if (!hairLength && !hairVolume) {
         // Only compare identical cuts. Length and volume affect travel too.
         if (fps === 60) {
@@ -177,13 +231,7 @@ for (const id of ["Yvette-Proto", "Rimor"]) {
           ok &&= drift < 3;
         }
       }
-      if (verbose || !ok)
-        console.log(id, row.id, row.label, motion, fps, hairLength, hairVolume, r.driven + "/" + r.added,
-          ...[r.rest, r.peak, r.settled].map((v) => v.toFixed(3)));
-      count++;
-      if (!ok) flagged++;
-      high = Math.max(high, r.peak);
-      settled = Math.max(settled, r.settled);
+      record(r, ok, id, row.id, row.label, motion, fps, hairLength, hairVolume);
     }
   }
 }

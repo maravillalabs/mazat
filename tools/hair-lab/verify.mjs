@@ -10,12 +10,12 @@ import { execFileSync } from "node:child_process";
 import { salonStudy, longCuts, catalog, controls, cuts, looks, stem } from "./cases.mjs";
 import { groom } from "./groom.mjs";
 import { arrangement } from "./guides.mjs";
-const { load, lib, character, out, metrics } = await import("./export.mjs");
+const { load, library, character, out, metrics } = await import("./export.mjs");
 const file = (id, suffix = ".vrm") => readFileSync(resolve(out, "vrm", id + suffix));
 const motion = (id) => JSON.parse(file(id, ".motion.json"));
 for (const key of controls) {
   for (const tone of Object.keys(looks)) {
-    const direct = await compose(character(key, tone), lib, load);
+    const direct = await compose(character(key, tone), library(), load);
     const control = file(stem(key, false, tone));
     assert.equal(Buffer.compare(control, direct), 0, "Changed control " + key + " in " + tone);
   }

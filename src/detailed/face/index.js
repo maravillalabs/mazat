@@ -1,10 +1,13 @@
 import { stream, syncBounds } from "../../fit.js";
 import { image, png } from "../hair/base/ink.js";
 import { applyMakeup } from "./makeup.js";
+import { paintFace } from "../skin/face.js";
 import { mouths, applyMouth } from "./mouth.js";
 import { irises, applyIris } from "./iris.js";
 import { brows, applyBrow } from "./brows.js";
-export const menus = { mouth: mouths, iris: irises, brow: brows };
+import { heads } from "./head.js";
+import { browStrip } from "./brow-strip.js";
+export const menus = { head: heads, mouth: mouths, iris: irises, brow: brows };
 const roles = {
   inner: "_FaceMouth_",
   iris: "_EyeIris_",
@@ -89,6 +92,7 @@ export function fitFace(model, p, recipe, eyes, changes, color) {
     brow: custom("brow") ? "base" : brow,
     iris: custom("iris") ? "base" : iris,
     mouth,
+    shaped: !!recipe.head && recipe.head !== "base",
     makeup: recipe.makeup,
     customFace: !!custom("skin"),
     customLash: !!custom("lash"),
@@ -97,14 +101,17 @@ export function fitFace(model, p, recipe, eyes, changes, color) {
     lipColor: recipe.makeup && recipe.makeup.finish !== "base" ? null : lipstick,
     browColor: p.browColor === "hair" ? color?.color : p.browColor,
   };
+  const ink = brows.some(b => b.id === opt.brow && b.drop != null);
   const skin = changes.get(rig.prim.skin.material);
   const key =
     skin &&
     p.browColor &&
     brow !== "base" &&
     !Object.keys(p.textures).length &&
-    JSON.stringify([sex, eye, opt, rig.names]);
+    // A saved position buffer is only reusable with the same brow layout.
+    JSON.stringify([sex, eye, opt, rig.names, rig.prim.brow.extras?.mazatBrowRibbon]);
   if (key && last?.key === key && last.skin === skin) {
+    if (ink) browStrip(rig);
     rig.pos.set(last.pos);
     for (const name of rig.names) rig.targets[name].set(last.targets[name]);
     rig.sync();
@@ -137,7 +144,10 @@ export function fitFace(model, p, recipe, eyes, changes, color) {
       }
     }
   }
+  // The eye expression deltas address the original vertex layout.
+  if (ink) browStrip(rig);
   apply(rig, opt);
+  paintFace(rig, opt);
   applyMakeup(rig, opt);
   for (const [i, pic] of rig.changed) if (!p.textures[i]) replace(i, png(pic));
   if (key)

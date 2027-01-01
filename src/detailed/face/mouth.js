@@ -134,6 +134,11 @@ export const mouths = [
     fang: 0.85,
   },
 ];
+// The skin highlight follows the same height as the painted lip.
+export function lipScale(mouth) {
+  return mouth === "petal" ? 1.32 : mouth === "sulk" ? 1.15 : 1;
+}
+
 function cover(rig, d, lipColor, makeup) {
   const skin = rig.get("skin"),
     pic = clone(skin);
@@ -142,7 +147,7 @@ function cover(rig, d, lipColor, makeup) {
   const vermilion = d.lip * (male ? 0.82 : 1);
   const warm = lipColor || (male ? [161, 66, 49] : [211, 74, 72]);
   const mark = lipColor ? lipColor.map((c) => c * 0.58) : male ? [74, 32, 31] : [95, 44, 50];
-  const L = d.id === "petal" ? 1.32 : d.id === "sulk" ? 1.15 : 1;
+  const L = lipScale(d.id);
   for (let x = 410; x < 614; x++) {
     const u = (x + 0.5 - 512) / 60,
       r = abs(u);
@@ -283,6 +288,11 @@ export function applyMouth(rig, d, opt) {
           target[off] * (c === 0 ? 1 + 0.53 * (sx - 1) : 1) -
           extra[off] * reach * openWeight -
           effect[c] * 0.001 * factor * (c === 0 ? 0.55 : c === 2 ? 0.54 : 1);
+        // The last fraction of the U viseme closes the middle two
+        // triangles of Cat curl on the new female profiles. Ease only
+        // the inward travel, leaving the neutral lip seal intact.
+        if (c === 0 && opt.shaped && !male && d.id === "point" && name === "Fcl_MTH_U")
+          target[off] *= 1 - .015 * reach;
         // Anchor the canine to the upper jaw even in speech. In the F rig
         // the native A viseme pulls the top teeth outside the oral cavity.
         if (fangs.has(id) && !same && !neutral) {

@@ -71,7 +71,9 @@ public static class MazatVerify
                 mat.SetFloat("_Cutoff", name.Contains("Arms") || name.Contains("Neck") ? .19f :
                     source.GetFloat("_AlphaMode") == 1 ? Mathf.Max(.37f, source.GetFloat("_Cutoff")) : .37f);
                 var kind = new Vector4(.97f, 0, light.intensity / 100f, 0);
-                if (name.Contains("Mazat") || name.Contains("Rose")) kind.y = 5;
+                var lower = name.ToLowerInvariant();
+                if (name.Contains("Mazat") && (lower.Contains("gold") || lower.Contains("earrings") ||
+                    lower.Contains("cuffs") || lower.Contains("piercings"))) kind.y = 5;
                 else if (name.Contains("Eye") || name.Contains("FaceBrow"))
                 {
                     kind.x = .2f;

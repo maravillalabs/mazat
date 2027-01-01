@@ -158,8 +158,7 @@ h3 small {
     aside .quiet,
     dialog .icon,
     dialog .quiet,
-    dialog p,
-    #count
+    dialog p
   ) {
   color: #565863;
 }
@@ -208,16 +207,6 @@ h3 small {
   color: #9a350f;
   border-color: #bc5826;
   background: #fff2eb;
-}
-:root[data-theme="light"] #items a {
-  color: #393645;
-  background: #eeeef2;
-}
-:root[data-theme="light"] #items a:hover {
-  background: #f1f0f5;
-}
-:root[data-theme="light"] #items small {
-  color: #965629;
 }
 @media (max-width: 760px) {
   #settings {
@@ -973,6 +962,8 @@ h3 small {
   grid-template-columns: 1fr 1fr;
   align-items: center;
 }
+.detail-picks.head-picks img { aspect-ratio: auto 1; }
+.detail-picks.head-picks .option:last-child,
 .detail-picks.mouth-picks .option:last-child {
   grid-column: auto;
 }

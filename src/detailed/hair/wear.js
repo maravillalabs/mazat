@@ -188,7 +188,7 @@ function recess(pic, d, wing = 0) {
 export function hairline(color, locks, saturation = 0) {
   if (locks && !Object.values(locks).some(Boolean))
     return { width: 4, height: 4, channels: 4, data: new Uint8Array(64) };
-  const pic = cap(defaultScalp, color, taper(locks), dyeFor(saturation));
+  const pic = cap(locks?.Base || defaultScalp, color, taper(locks), dyeFor(saturation));
   const [wing, highTies, closeTemple, closeFade, tuck] = scalpProfile(locks);
   if (tuck) {
     // The two inward-curving tapers meet under the short brushed back.
@@ -198,7 +198,7 @@ export function hairline(color, locks, saturation = 0) {
       const center = tuck === 1 ? 172 : 244,
         rad = tuck === 1 ? 54 : 39,
         top = tuck === 1 ? 607 : 505;
-      const rise = Math.round((tuck === 1 ? 114 : 151) * Math.exp(-(((Math.abs(i - 511.5) - center) / rad) ** 2)));
+      const rise = Math.round((tuck === 1 ? 48 : 54) * Math.exp(-(((Math.abs(i - 511.5) - center) / rad) ** 2)));
       if (!rise) continue;
       for (let j = top; j < 813; j++)
         rgba[j * 1024 + i] = rgba[(j + Math.round(rise * Math.min(1, (j - top) / 60))) * 1024 + i];

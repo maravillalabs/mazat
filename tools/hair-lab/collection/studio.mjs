@@ -1,12 +1,12 @@
-// Internal authoring only. Read release landmarks without ever editing
-// a shared guide. The original mesh provides an envelope and a parting,
-// not the triangulation, bevel, tips or shading of the free locks.
+// Internal authoring only. Build landmarks from the cut recipes so a bake
+// works with no installed library, including on a clean checkout.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { prepareEdges } from "../../../src/detailed/hair/cuts/edge.js";
 import { buildCut } from "../../../src/detailed/hair/styles.js";
-import { byId } from "../../../src/detailed/hair/base/catalog.js";
-import { prepare } from "../../../src/detailed/hair/base/bridge/source.js";
-import { load, lib } from "../export.mjs";
+import { catalog as cuts } from "../../../src/detailed/hair/base/catalog.js";
+import { registerCurl } from "../../../src/detailed/hair/base/bridge/source.js";
+import { curlFoundation } from "../../coiled-hair.mjs";
 import { vec, radial, clamp, ease, bell, scalp, unit, mix } from "../salon/comb.mjs";
 import { brush } from "../strands/lock.mjs";
 import { outer, ribbon } from "../strands/pigment.mjs";
@@ -17,14 +17,8 @@ import { catalog } from "./list.mjs";
 import { loft } from "./ribbon.mjs";
 import { fair } from "../fair/solve.mjs";
 
-await prepareEdges(load);
-await prepare(
-  Object.values(catalog)
-    .map((c) => byId(c.base))
-    .filter((row) => row.type === "coils"),
-  lib,
-  load,
-);
+prepareEdges(readFileSync(new URL("./outlines.bin", import.meta.url)));
+for (const { id, type } of cuts) if (type === "coils") registerCurl(id, curlFoundation(id));
 export const source = (k) => buildCut({ AllHair: catalog[k].base });
 export function reference(g, p) {
   const xyz = (i, j) =>

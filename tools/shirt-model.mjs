@@ -1,9 +1,9 @@
 import { compose, imageAt } from "../src/compose.js";
 import { readAvatar } from "../src/avatar.js";
-import { sculptStarter } from "../src/catalog.js";
+import { detailedStarter, sculptStarter } from "../src/catalog.js";
 import { stream } from "../src/fit.js";
 import { bindMatrices } from "../src/sculpt.js";
-import { wardrobeCatalog, rackEntries, cutName } from "../src/wardrobe.js";
+import { wardrobeCatalog, rackEntries, fits, cutName } from "../src/wardrobe.js";
 import { readFile } from "node:fs/promises";
 
 export const load = async (name) =>
@@ -14,11 +14,15 @@ const json = async (file) =>
   JSON.parse(new TextDecoder().decode(await load(file)));
 const lib = await json("index.json");
 const catalog = wardrobeCatalog(await json("pieces/index.json"));
-export function outfits(bottom = "Bottoms-004") {
+export function outfits(bottom = "Bottoms-Denim", perCut = false) {
   if (!catalog.some((row) => row.id === bottom && row.slot === "Bottoms"))
     throw Error("Unknown bottom: " + bottom);
+  // The coverage baker shares a mask across finishes of the same cut.
   return ["Female", "Male"].flatMap((body) =>
-    rackEntries(catalog, "Tops", body).map((row) => ({
+    (perCut
+      ? rackEntries(catalog, "Tops", body)
+      : catalog.filter((row) => row.slot === "Tops" && fits(row, body))
+    ).map((row) => ({
       body,
       top: row.id,
       label: cutName(row),
@@ -30,16 +34,21 @@ export function outfits(bottom = "Bottoms-004") {
 export async function capture({
   body,
   top,
+  innerTop,
   bottom,
   build = "Sculpt",
   arms = false,
   torso = false,
   preserveFullBody = false,
 }) {
-  const recipe = sculptStarter(body === "Male" ? "Rimor" : "Astrid");
+  const recipe = build === "AnimeDetailed"
+    ? detailedStarter(body === "Male" ? "Rimor" : "Yvette-Proto")
+    : sculptStarter(body === "Male" ? "Rimor" : "Astrid");
   recipe.build = build;
   if (top === null) delete recipe.wear.Tops;
   else recipe.wear.Tops = top;
+  if (innerTop === null) delete recipe.wear.InnerTop;
+  else if (innerTop) recipe.wear.InnerTop = innerTop;
   recipe.wear.Bottoms = bottom;
   recipe.tints = {};
   if (preserveFullBody) recipe.preserveFullBody = true;
@@ -61,7 +70,7 @@ export async function capture({
     const fabric = m.extras?.mazatFabric;
     const slot = /_Body_\d+_SKIN/.test(m.name)
       ? "Skin"
-      : top === null && fabric?.key === "InnerTop-003.layer"
+      : top === null && recipe.wear.InnerTop && fabric?.key === recipe.wear.InnerTop + ".layer"
         ? "Tops"
         : fabric?.slot;
     if (

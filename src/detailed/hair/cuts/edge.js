@@ -4,9 +4,9 @@ import { gunzipSync } from "fflate";
 // A length table (little-endian uint32) precedes the concatenated maps.
 // Decompress once, expand to floats only for the selected cut.
 let bank;
-export async function prepareEdges(load) {
+export function prepareEdges(compressed) {
   if (bank) return;
-  const bytes = gunzipSync(await load("detailed/outlines.bin"));
+  const bytes = gunzipSync(compressed);
   const counts = new Uint32Array(bytes.buffer, bytes.byteOffset, 60);
   let offset = counts.byteLength;
   const fields = Array.from(counts, (count) => {

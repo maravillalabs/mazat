@@ -1,6 +1,6 @@
 # Shirt fit review
 
-The gallery below uses **Anime Classic** (`Sculpt`). The pose scanner supports Classic, PS2 and Chibi. To assess today’s Anime (`AnimeDetailed`), open both current starters in the editor, check shoulders, armpits, waist and hems in idle and moving poses, then repeat on the exported VRM. Check **Preserve full body** separately. [Anime fit tests](anime-detailed.md#asset-and-fit-checks) measure hair and garment contact. They do not certify shirt clearance.
+The gallery and pose scanner use **Anime** (`AnimeDetailed`) with the Athletic preset on both rigs. Check shoulders, armpits, waist and hems in the editor and in the exported VRM. Test **Preserve full body** separately. The [hair fit tests](anime-detailed.md#asset-and-fit-checks) measure contact between hair and clothing.
 
 ## Front and back gallery
 
@@ -12,10 +12,10 @@ with `npx playwright-core install chromium`.
 The [local gallery](http://127.0.0.1:46128/) opens and fills in while the
 script renders. Keep the terminal running. Agents can use
 `npm run review:shirts -- --no-open` and open the same URL in the user's browser.
-Each eligible garment tile gets two views of its default finish on each
-applicable Athletic starter. Both wear starter trousers. Undershirts are
-shown alone, tops over the starter underlayer and outerwear over a plain
-T-shirt. The arms are slightly apart to expose side seams.
+Each selectable finish gets front and back views on each compatible starter.
+Both wear the starter jeans. The gallery shows undershirts alone, tops over
+the starter underlayer and outerwear over the crew neck tee. The arms are
+slightly apart to expose side seams.
 
 Click a view to enlarge it. Typing a note flags that fit for repair. Use
 **Looks good** to mark a reviewed fit, or click the active status to clear it.
@@ -31,13 +31,13 @@ for a minute stops the server. A static review complements the motion checks bel
 
 ## Shirt fit in motion
 
-Run from the source checkout with the usual editor dependencies installed. Start with a single cut when iterating. The full run takes longer and builds each visible top on both rigs with dark jeans. No browser or running editor is required.
+Run from a source checkout with the editor dependencies installed. Start with a single cut when iterating. The full run builds each selectable top and finish with the starter jeans on both rigs. No browser or running editor is required.
 
 ```sh
-npm run qa:shirts -- --top Tops-Initial_050 --bottom Bottoms-Cargo --out exports/hoodie
+npm run qa:shirts -- --top Tops-Cloud --bottom Bottoms-Field --out exports/hoodie
 npm run qa:shirts -- --arms --out exports/underarms
 npm run qa:shirts -- --torso --out exports/torso
-npm run qa:shirts -- --torso --full --top Tops-115126bfcfd4b272 --out exports/full-body
+npm run qa:shirts -- --torso --full --top Tops-Apex --out exports/full-body
 npm run qa:shirts -- --out exports/before
 # After editing the fit or library
 npm run qa:shirts -- --baseline exports/before/scores.json --out exports/after
@@ -46,15 +46,15 @@ npm run qa:shirts -- --baseline exports/before/scores.json --out exports/after
 Open the output folder's `index.html`. Hover a cell to identify the clip and frame of the peak crossing. The header counts combinations above the threshold for each motion. The JSON stores every sampled frame in order. With a baseline, red flags mean **an individual frame increased by more than 10 mm**. The command exits with code 1 after writing the report if any such increase needs review. A lower peak can still hide an increase on another frame. New combinations without a match are shown with only the current number.
 
 - Repeat `--top` for more cuts. Use `node tools/create.mjs --pieces --slot Tops` and the equivalent for Bottoms to find IDs. Test a loose pair of trousers, shorts and a skirt as well as jeans.
-- Use `--body Female` or `--body Male` to isolate a rig. Use `--build Sculpt` (Anime Classic, default), `--build Chibi` or `--build PS2`. Keep each build, bottom, body region and constraint mode in its own output folder.
-- The default sweep checks the hip area in 38 frames. Use `--arms` for 18 upper-body samples including punches, stretches, guard and running. Supply a matching arms baseline for comparisons.
+- Use `--body Female` or `--body Male` to isolate a rig. The default pairs current Anime (`--build AnimeDetailed`) with `Bottoms-Denim`. Use `--build Chibi`, `--build PS2` or `--build Sculpt` (Anime Classic) for other builds. For a reproducible comparison across builds, choose the same current bottom, such as `--bottom Bottoms-Denim`. Keep each build, bottom, body region and constraint mode in its own output folder.
+- The default Anime sweep checks the hip area in 42 frames, including both relaxed and crossed idles. Other builds keep the earlier 38 frames. Use `--arms` for 18 upper-body samples including punches, stretches, guard and running. Supply a matching arms baseline for comparisons.
 - Use `--torso` to inspect the chest, abdomen and waistband against skin and undershirts in the same 18 samples. `--full` switches to the optional full-body export. Check the two modes separately. Inspect the view up through the hem and down through the collar as well as looking along the outside of each sleeve.
 - Use `--fallback` for a comparison with a previous export pipeline that included roll constraints. This ignores those helpers and compares ordinary skeletal deformation. Current shirt fitting uses no helper joints.
 - Use `--jobs 1` for less memory use. The default is four workers.
 
 ## What to inspect
 
-The check reads meshes and skin weights back from generated VRMs. It applies sampled library motions relative to the pelvis and measures the summed length of intersecting triangle segments. The hip sweep tests tops against bottoms, including the inside leg seam. The underarm sweep measures tops against skin and undershirts around the shoulders and upper arms. Both sample texture alpha to exclude cutouts. This is a screening metric. It is sensitive to hidden lining and internal crossings. It measures neither penetration depth nor visible pixels. It does not cover the whole body, every clothing layer, every physique, alternate finishes or every frame in a clip.
+The check reads meshes and skin weights back from generated VRMs. It applies sampled library motions relative to the pelvis and measures the summed length of intersecting triangle segments. The hip sweep tests tops against bottoms, including the inside leg seam. The underarm sweep measures tops against skin and undershirts around the shoulders and upper arms. Both sample texture alpha to exclude cutouts. This is a screening metric. It is sensitive to hidden lining and internal crossings. It measures neither penetration depth nor visible pixels. It does not cover the whole body, every clothing layer, every physique or every frame in a clip.
 
 Inspect flagged frames from front, three-quarter, side and back, then play through the motion. Look for disappearing seams, a belt passing through cloth, an opening revealing skin and a hem that follows the wrong leg. Review extreme sitting, crouching and high kicks separately. In a target game, check the actual retargeted animation and the transitions into and out of these poses. To add coverage, extend the motion table in `tools/shirt-poses.mjs` and regenerate both sides of the comparison.
 

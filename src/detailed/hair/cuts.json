@@ -33,9 +33,7 @@
     "motion": "dynamic",
     "parent": "AllHair-high-short",
     "alt": 0,
-    "type": "coils",
-    "n": 9177,
-    "file": "AllHair-high-short.bin"
+    "type": "coils"
   },
   {
     "id": "AllHair-afro-short",
@@ -43,9 +41,7 @@
     "motion": "dynamic",
     "parent": "AllHair-afro-short",
     "alt": 0,
-    "type": "coils",
-    "n": 9177,
-    "file": "AllHair-afro-short.bin"
+    "type": "coils"
   },
   {
     "id": "AllHair-221",

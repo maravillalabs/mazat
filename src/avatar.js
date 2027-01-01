@@ -1,3 +1,5 @@
+import pkg from "../package.json" with { type: "json" };
+
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
 const aligned = (length) => Math.ceil(length / 4) * 4;
@@ -34,8 +36,9 @@ export function readAvatar(bytes) {
 // outfit or body can have its own springs even with hair motion turned off.
 export function detailedHairReport(doc) {
   const extras = doc.asset?.extras;
-  if (extras?.mazatBuild !== "AnimeDetailed") return null;
-  const mode = extras.mazatHair?.motion;
+  const bald = extras?.mazat?.bald === true;
+  if (!bald && !extras?.mazatHair && extras?.mazatBuild !== "AnimeDetailed") return null;
+  const mode = bald ? "off" : extras.mazatHair?.motion;
   const springs = doc.extensions?.VRMC_springBone?.springs;
   return {
     resolved: ["off", "subtle", "natural", "expressive", "dynamic"].includes(mode) ? mode : null,
@@ -94,55 +97,39 @@ export function replaceTextures(bytes, replacements) {
   return packAvatar(doc, chunks, length);
 }
 
-// VRM 1.0 requires a name, a nonempty author entry and this license URL.
-// A single space leaves the display blank. Omitted permissions use VRM defaults.
-export function minimalMeta(meta) {
-  const result = {
-    name: meta.name,
-    authors: [" "],
-    licenseUrl: "https://vrm.dev/licenses/1.0/",
-  };
-  if (meta.thumbnailImage != null) result.thumbnailImage = meta.thumbnailImage;
-  return result;
-}
-
-// glTF credits can exist independently of VRMC_vrm.meta. Keep technical
-// metadata such as the generator and Mazat build flags on the copy.
-function withoutCredits(record) {
-  if (!record || typeof record !== "object" || Array.isArray(record))
-    return record;
-  const keys = Object.keys(record).filter((key) =>
-    /^(authors?|copyright(Information)?|creator|artist|credits?)$/i.test(key),
-  );
-  if (!keys.length) return record;
-  const copy = { ...record };
-  for (const key of keys) delete copy[key];
-  return copy;
-}
-
-function cleanAsset(asset) {
-  const clean = withoutCredits(asset);
-  const extras = withoutCredits(asset?.extras);
-  return extras === asset?.extras ? clean : { ...clean, extras };
-}
-
-// Projects with an imported rig store an entire VRM separately from the export.
-// Keep that source unmodified apart from its metadata, even after multiple edits.
+// A saved import is the supplied VRM, including its creator, usage terms,
+// glTF credits and exporter. Do not re-encode a user's source during save.
 export function projectSource(bytes) {
-  const { doc, binary } = readAvatar(bytes);
-  const meta = doc.extensions.VRMC_vrm.meta;
-  if (
-    cleanAsset(doc.asset) === doc.asset &&
-    withoutCredits(doc.extras) === doc.extras &&
-    JSON.stringify(meta) === JSON.stringify(minimalMeta(meta))
-  )
-    return bytes;
-  return packAvatar(doc, [binary], binary.length);
+  readAvatar(bytes);
+  return bytes;
+}
+
+export const generator = "Mazat " + pkg.version;
+const licenseUrl = "https://vrm.dev/licenses/1.0/";
+
+export function canAnnotate(asset) {
+  return asset.extras === undefined || (asset.extras !== null &&
+    typeof asset.extras === "object" && !Array.isArray(asset.extras));
+}
+
+function exportAsset(asset) {
+  if (asset.generator === generator) return asset;
+  const result = { ...asset, generator };
+  // A glTF extras value may be any JSON type, including freeform credit
+  // text. Only add fields to a dictionary. Never coerce an array or string.
+  if (canAnnotate(asset) && asset.generator && !Object.hasOwn(asset.extras || {}, "mazatSourceGenerator"))
+    result.extras = { ...asset.extras, mazatSourceGenerator: asset.generator };
+  return result;
 }
 
 export function packAvatar(doc, chunks, length, portrait) {
   const vrm = doc.extensions.VRMC_vrm;
-  const meta = minimalMeta(vrm.meta);
+  const meta = { ...vrm.meta };
+  meta.licenseUrl ??= licenseUrl;
+  // A real imported credit always wins. Native builds supply authors when
+  // the base is assembled. Never claim a missing imported credit as ours.
+  if (!meta.authors?.length || meta.authors.every(a => typeof a !== "string" || !a.trim()))
+    meta.authors = ["Unknown artist"];
   if (portrait) {
     const offset = aligned(length);
     const bufferViews = [...(doc.bufferViews ?? [])];
@@ -167,8 +154,7 @@ export function packAvatar(doc, chunks, length, portrait) {
   }
   const output = {
     ...doc,
-    asset: cleanAsset(doc.asset),
-    extras: withoutCredits(doc.extras),
+    asset: exportAsset(doc.asset),
     buffers: [{ ...doc.buffers[0], byteLength: length }],
     extensions: {
       ...doc.extensions,

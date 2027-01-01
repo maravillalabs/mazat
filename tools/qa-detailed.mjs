@@ -5,7 +5,7 @@ import { compose } from "../src/compose.js";
 import { detailedStarter } from "../src/catalog.js";
 import { readAvatar } from "../src/avatar.js";
 import { selectPiece } from "../src/pieces.js";
-import { rackEntries, wardrobeCatalog } from "../src/wardrobe.js";
+import { fits, wardrobeCatalog } from "../src/wardrobe.js";
 import { fullCuts } from "../src/detailed/settings.js";
 import { instance, fit, scalpFrame } from "../src/detailed/hair/wear.js";
 import { loadGuide } from "../src/detailed/hair/guide.js";
@@ -49,20 +49,24 @@ function wardrobe(body) {
     "AccessorySide",
   ];
   const smoke = new Set([
-    "Tops-009",
+    "Tops-Cloud",
     "Outerwear-LoadedCarrier",
     "AccessoryBack-Rucksack",
-    "Outerwear-Initial_013",
+    "Outerwear-Dusk",
     "Outerwear-Ghillie",
     "Outerwear-Rain",
-    "Onepiece-117",
-    "Outerwear-Initial_015",
+    "Onepiece-Cafe",
+    "Onepiece-Riviera",
+    "Onepiece-Court",
+    "Outerwear-Loop",
   ]);
-  return slots.flatMap((slot) =>
-    rackEntries(catalog, slot, body)
-      .filter((row) => full || smoke.has(row.id))
+  const rows = slots.flatMap((slot) =>
+    catalog.filter((row) => row.slot === slot && !row.hidden && fits(row, body) && (full || smoke.has(row.id)))
       .map((row) => ({ slot, id: row.id })),
   );
+  if (!full) for (const id of smoke)
+    if (!rows.some(row => row.id === id)) throw Error("Missing " + body + " QA garment " + id);
+  return rows;
 }
 
 // Compare the free ends to an independent, finer depth map in canonical

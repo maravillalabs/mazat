@@ -12,23 +12,19 @@ const files = readdirSync(dir, { recursive: true })
   .filter((n) => statSync(dir + n).isFile());
 const pack = unzipSync(readFileSync("site/generated/studio-base.zip"));
 const library = "studio/library/";
-const stock = process.env.MAZAT_PAGES_SHA;
 const resources = files.filter(file => file.startsWith(library));
 const expected = readdirSync("public/library", { recursive: true })
   .map(path => path.replaceAll("\\", "/"))
-  .filter(path => !(stock && path.startsWith("stock/data/")) &&
-    statSync("public/library/" + path).isFile());
+  .filter(path => statSync("public/library/" + path).isFile());
 assert.equal(resources.length, expected.length);
 for (const path of expected) {
+  assert.doesNotMatch(path, /^(?:stock|items|thumbnails|hair)\/|\.mazatitem$/i);
   assert(readFileSync(dir + library + path).equals(readFileSync("public/library/" + path)),path);
 }
-if (stock) {
-  assert(readFileSync(dir+"studio/index.html", "utf8").includes("/mazat/"+stock+"/public/library/"));
-  assert.ok(!files.some(name => name.startsWith("studio/library/stock/data/")));
-}
+assert.doesNotMatch(readFileSync(dir + "studio/index.html", "utf8"), /data-stock|id="library"/);
 const recipe = JSON.parse(new TextDecoder().decode(pack["examples/sol.json"]));
 assert.ok(pack[recipe.inputVrm], "Offline example needs its source VRM");
-assert.doesNotMatch(new TextDecoder().decode(pack["dist/index.html"]), /data-import-only|data-stock|data-samples/);
+assert.doesNotMatch(new TextDecoder().decode(pack["dist/index.html"]), /data-import-only|data-stock|data-samples|id="library"/);
 const movies = files.filter((name) => name.startsWith("assets/") && name.endsWith(".mp4"));
 for (const [page, image] of [["intro", "cast.webp"], ["start", "editor.jpg"]]) {
   assert.ok(readFileSync(dir + "docs/" + page + "/index.html", "utf8").includes('src="./assets/' + image + '"'), page);
@@ -88,7 +84,7 @@ for (const name of Object.keys(pack)) {
     assert.ok(readFileSync(name).equals(pack[name]), "Local editor differs from ZIP at " + name);
   assert.doesNotMatch(
     name,
-    /(^|\/)(\.\.|exports|library|public|node_modules)\/|\.(avatar\.json|mazatitem)$/i,
+    /(^|\/)(\.\.|exports|library|public|node_modules)\/|\.(avatar\.json|mazatitem)$|^src\/source-(identity\.js|ids\.json)$/i,
   );
   if (/\.vr[^/]*$/i.test(name)) assert.match(name, /^Samples\/[^/]+\.vrm$/);
   if (/\.(m?js|css|html)$/.test(name)) {
@@ -130,7 +126,9 @@ for (const [name] of presets) {
   const { doc } = readAvatar(bytes);
   const ext = doc.extensions.VRMC_vrm;
   assert.equal(ext.meta.name, name);
-  assert.deepEqual(ext.meta.authors, [" "]);
+  assert.deepEqual(ext.meta.authors, ["Mazat"]);
+  assert.match(doc.asset.generator, /^Mazat \d+\.\d+\.\d+/);
+  assert.equal(doc.asset.extras.mazatSourceGenerator, "Mazat / Meadow");
   assert.equal(ext.meta.copyrightInformation, undefined);
   assert.equal(doc.asset.copyright, undefined);
   assert.ok(ext.humanoid.humanBones.head);

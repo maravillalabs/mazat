@@ -7,6 +7,7 @@ import { detailedStarter, sculptStarter } from "../src/catalog.js";
 import { canSeparate } from "../src/sides.js";
 import { traits } from "../src/traits.js";
 import { compose } from "../src/compose.js";
+import { fabricKey } from "../src/asset-ids.js";
 import { selectPiece } from "../src/pieces.js";
 const load = (file) =>
   new Uint8Array(fs.readFileSync("public/library/" + file));
@@ -59,8 +60,8 @@ try {
       alpha: true,
     });
     r.setSize(800, 800);
-    window.render = async ({ id, key, label, layer, portrait }) => {
-      const gloves = id === "AccessoryArm-Combat";
+    window.render = async ({ id, key, label, layer, portrait, fabric }) => {
+      const gloves = /^AccessoryArm-(Combat|Sprint|Opera|Mochi)$/.test(id);
       const neck = [
         "AccessoryNeck-Gorget",
         "covering-gaiter",
@@ -106,7 +107,7 @@ try {
           name = mat?.name ?? "";
         o.visible = layer
           ? name.includes("_Body_00_SKIN")
-          : !!mat?.extras?.mazatFabric?.key?.startsWith(id + ".") ||
+          : !!mat?.extras?.mazatFabric?.key?.startsWith(fabric + ".") ||
             (!!label &&
               (name.startsWith("Mazat · " + label) ||
                 (id === "hat-riot" && name.includes("Riot visor")) ||
@@ -315,7 +316,7 @@ try {
     );
     const portrait = ornament || ["hat", "optics", "comms"].includes(key);
     if (!ornament || key === "earrings") q.locks = { AllHair: portrait ? "AllHair-caesar" : "Bald" };
-    q.wear = portrait ? { Tops: "Tops-001" } : {};
+    q.wear = portrait ? { Tops: "Tops-Crew" } : {};
     q.outfit = "none";
     q.tints = {};
     if (item) selectPiece(q, key, id, catalog);
@@ -324,7 +325,7 @@ try {
       if (key === "optics") q.hat = "highcut";
     }
     if (key === "earrings" || (["AccessoryBand","AccessoryArm","AccessoryLeg"].includes(key) &&
-        item?.zone && canSeparate(key,id) && !["AccessoryArm-Combat","AccessoryLeg-Knee"].includes(id)))
+        item?.zone && canSeparate(key,id) && !/^Accessory(Arm-(Combat|Sprint|Opera|Mochi)|Leg-Knee)$/.test(id)))
       q.sides = { [key]: "left" };
     const layer =
       item && !item.parts.length
@@ -334,6 +335,7 @@ try {
     data = await compose(q, lib, async file => load(file));
     const tile = await page.evaluate((arg) => window.render(arg), {
       id,
+      fabric: fabricKey(id, true),
       key,
       label,
       layer,

@@ -1,4 +1,34 @@
 {
+  "head": [
+    {
+      "id": "base",
+      "name": "Base"
+    },
+    {
+      "id": "refined",
+      "name": "Refined"
+    },
+    {
+      "id": "soft",
+      "name": "Soft round"
+    },
+    {
+      "id": "oval",
+      "name": "Long oval"
+    },
+    {
+      "id": "heart",
+      "name": "Heart"
+    },
+    {
+      "id": "angle",
+      "name": "Angular"
+    },
+    {
+      "id": "square",
+      "name": "Strong jaw"
+    }
+  ],
   "iris": [
     {
       "id": "lagoon",
@@ -97,6 +127,66 @@
     {
       "id": "leaf",
       "name": "Brush"
+    },
+    {
+      "id": "foil",
+      "name": "Streamline",
+      "mask": 201
+    },
+    {
+      "id": "swallow",
+      "name": "Swallow",
+      "mask": 202
+    },
+    {
+      "id": "lune",
+      "name": "Crescent",
+      "mask": 203
+    },
+    {
+      "id": "velvet",
+      "name": "Velvet",
+      "mask": 204
+    },
+    {
+      "id": "sprout",
+      "name": "Sprout",
+      "mask": 205
+    },
+    {
+      "id": "flint",
+      "name": "Flint",
+      "mask": 206
+    },
+    {
+      "id": "lilt",
+      "name": "Lilt",
+      "mask": 207
+    },
+    {
+      "id": "quill",
+      "name": "Quill",
+      "mask": 208
+    },
+    {
+      "id": "drop",
+      "name": "Teardrop",
+      "mask": 209
+    },
+    {
+      "id": "fork",
+      "name": "Twin tip",
+      "mask": 210
+    },
+    {
+      "id": "lance",
+      "name": "Lance",
+      "mask": 211
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud",
+      "mask": 212
     }
   ],
   "mouth": [

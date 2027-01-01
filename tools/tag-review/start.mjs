@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { parseArgs } from "node:util";
-import { catalog, file, pieces } from "./catalog.mjs";
+import { catalog, file, thumbnail } from "./catalog.mjs";
 import { check, ids, problem, serialize } from "./schema.mjs";
 
 const { values } = parseArgs({ options: { "no-open": { type: "boolean" } } });
@@ -53,7 +53,7 @@ const server = createServer(async (req,res) => {
       if (item) {
         res.setHeader("Cache-Control","private, max-age=3600");
         res.setHeader("Content-Type","image/webp");
-        return res.end(readFileSync(new URL(item.id + ".webp", pieces)));
+        return res.end(readFileSync(thumbnail(item.id)));
       }
       if (routes.has(req.url)) {
         const [path,type] = routes.get(req.url);

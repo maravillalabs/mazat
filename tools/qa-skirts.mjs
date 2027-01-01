@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 import { detailGroups } from "../src/detailed/settings.js";
-import { wardrobeCatalog, rackEntries, cutName } from "../src/wardrobe.js";
+import { detailedStarter } from "../src/catalog.js";
+import { wardrobeCatalog, fits, cutName } from "../src/wardrobe.js";
 import { renderCharacter } from "./create.mjs";
 import { load } from "./shirt-model.mjs";
 import { limits, needsReview, skirtPoses, scoreSkirt } from "./skirt-poses.mjs";
@@ -14,7 +15,8 @@ if (parentPort) {
   const poses = await skirtPoses(workerData.sweep);
   for (const row of workerData.rows) {
     const { body, build, preset, id, slot, full } = row;
-    const outfit = slot === "Onepiece" ? { Onepiece: id } : { Tops: "Tops-115126bfcfd4b272", Bottoms: id };
+    const { InnerTop, InnerBottom, Shoes } = detailedStarter(body === "Male" ? "Rimor" : "Yvette-Proto").wear;
+    const outfit = slot === "Onepiece" ? { Onepiece: id } : { Tops: "Tops-Apex", Bottoms: id };
     try {
       const { bytes } = await renderCharacter({
         name: "Skirt QA",
@@ -22,12 +24,7 @@ if (parentPort) {
         build,
         ...(build === "AnimeDetailed" ? { detailed: { preset } } : build === "Chibi" ? {} : { sculpt: { preset } }),
         preserveFullBody: full,
-        wear: {
-          InnerTop: body === "Male" ? "InnerTop-003" : "InnerTop-005",
-          InnerBottom: body === "Male" ? "InnerBottom-Default" : "InnerBottom-001",
-          ...outfit,
-          Shoes: "Shoes-007",
-        },
+        wear: { InnerTop, InnerBottom, ...outfit, Shoes },
       });
       const result = scoreSkirt(bytes, poses, slot === "Onepiece" ? id : null);
       parentPort.postMessage({ ...row, result });
@@ -52,9 +49,12 @@ if (parentPort) {
   const rows = [];
   for (const body of Object.keys(detailGroups)) {
     if (args.body && args.body !== body) continue;
-    const outfits = rackEntries(catalog, "Bottoms", body).filter((p) => /skirt/i.test(cutName(p)));
-    if (args.dresses) outfits.push(...rackEntries(catalog, "Onepiece", body)
-      .filter((p) => dressPattern.test(cutName(p))));
+    // The picker groups finishes, but some of them carry different skin
+    // weights. A long coat can also have a skirt without "dress" in its name.
+    const outfits = catalog.filter(p => !p.hidden && fits(p, body) && (
+      (p.slot === "Bottoms" && /skirt/i.test(cutName(p))) ||
+      (args.dresses && p.slot === "Onepiece" && (p.nativeSkirt || dressPattern.test(cutName(p))))
+    ));
     const presets = build === "AnimeDetailed" ? Object.keys(detailGroups[body]) : ["Athletic"];
     for (const preset of presets) {
       if (args.preset && args.preset !== preset) continue;
@@ -97,7 +97,8 @@ if (parentPort) {
       const review = needsReview(score);
       const critical = review && ["Breathing", "Relaxed idle", "Standing", "Bind", "Walk"].includes(label);
       const regression = old && (score.contact > old.contact + 10 || score.flipped > old.flipped + 1 ||
-        score.crushed > old.crushed + 5);
+        score.crushed > old.crushed + 5 || score.hemFlipped > old.hemFlipped + 1 ||
+        score.hemCrushed > old.hemCrushed + 5);
       if (review || regression)
         alerts.push({ case: key(row), ...frames[i], ...score, critical, ...(regression ? { previous: old } : {}) });
     }

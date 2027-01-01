@@ -2,6 +2,8 @@
 // on the native two-strip atlas. Left and right use matching widths.
 // The final 70 px of each island narrows, so tails turn down within it.
 import { image, put, rgb, smooth } from "./paint.js";
+import { foreheadDepth } from "../../brow-surface.js";
+import { inkBrows } from "./ink-brows.js";
 export const brows = [
   {
     id: "willow",
@@ -175,6 +177,7 @@ export const brows = [
       ],
     ],
   },
+  ...inkBrows,
 ];
 function contour(path) {
   const v = [path[0]];
@@ -208,7 +211,7 @@ export function paintBrow(d, male, color) {
   // rig is nearly horizontal. Keep the outer tip in the top UV wedge.
   const lines = paths.map((path) =>
     path.map(([x, y]) => {
-      const r = Math.min(1, x / 315);
+      const r = d.drop == null ? Math.min(1, x / 315) : x / 315;
       const pitch = male ? (r - 0.43) * 46 : 0;
       const end = male ? 0 : smooth(249, 296, x);
       const relax = { glide: 19, saber: 4, feather: 9 }[d.id] || 0;
@@ -264,7 +267,7 @@ function fitBrow(rig, d) {
   const poses = Object.entries(rig.targets).filter(([name]) =>
     /^Fcl_(BRW|ALL)_(Angry|Joy|Sorrow|Surprised|Fun)$/.test(name),
   );
-  const desc = {
+  const desc = d.drop ?? {
     willow: 5.6,
     dawn: 5.2,
     level: 7.4,
@@ -280,35 +283,8 @@ function fitBrow(rig, d) {
   }[d.id];
   function adjust(n, delta) {
     const verts = delta ? base.map((v, i) => v + delta[i]) : base;
-    const triangles = [];
     const minY = male ? 1.61 : 1.39;
-    for (let i = 0; i < idx.length; i += 3) {
-      const a = idx[i] * 3,
-        b = idx[i + 1] * 3,
-        c = idx[i + 2] * 3;
-      const x = verts[a],
-        y = verts[a + 1],
-        z = verts[a + 2];
-      if (z < 0.005 || y < minY - 0.03 || y > minY + 0.111) continue;
-      const dx = verts[b] - x,
-        dy = verts[b + 1] - y,
-        dx2 = verts[c] - x,
-        dy2 = verts[c + 1] - y;
-      const det = dx * dy2 - dx2 * dy;
-      if (Math.abs(det) < 1e-12) continue;
-      triangles.push({ x, y, z, dx, dy, dx2, dy2, z1: verts[b + 2] - z, z2: verts[c + 2] - z, det });
-    }
-    function surfaceZ(x, y) {
-      let z0 = -1;
-      for (const t of triangles) {
-        const u = ((x - t.x) * t.dy2 - (y - t.y) * t.dx2) / t.det;
-        if (u < -0.00001 || u > 1.00001) continue;
-        const v = ((y - t.y) * t.dx - (x - t.x) * t.dy) / t.det;
-        if (v < -0.00001 || u + v > 1.00001) continue;
-        z0 = Math.max(z0, t.z + t.z1 * u + t.z2 * v);
-      }
-      return z0;
-    }
+    const surfaceZ = foreheadDepth(verts, idx, minY - 0.03, minY + 0.111, 0.005);
     for (const id of ids) {
       const j = id * 3,
         x = verts[j],

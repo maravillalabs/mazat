@@ -334,6 +334,9 @@ function ps2Material(m, keyLight, power) {
     eye = /Eye|FaceBrow/.test(name),
     skin = /_SKIN/.test(name),
     hair = /_Hair/.test(name);
+  // The Mazat prefix also identifies the face, hair and body. Only
+  // jewellery should receive the warm metal highlight.
+  const gold = name.includes("Mazat") && /gold|earrings|cuffs|piercings/i.test(name);
   const mat = new T.MeshBasicMaterial({
     name,
     color: m.color ?? 0xffffff,
@@ -427,7 +430,7 @@ function ps2Material(m, keyLight, power) {
  result+=lift*.012*vec3(1.,.32,.34);`
      : ""
  }
- ${/Mazat|Rose/.test(name) ? `result=base*(.4+key*1.25)+pow(spec,8.)*vec3(.89,.68,.38)+rim*vec3(.84,.59,.34);` : ""}
+ ${gold ? `result=base*(.4+key*1.25)+pow(spec,8.)*vec3(.89,.68,.38)+rim*vec3(.84,.59,.34);` : ""}
  result+=vec3(.012,.017,.022)*pow(1.-key,2.);
  result=mix(result,vec3(.003,.005,.012),.05);
  outgoingLight=result*(.32+.68*power);

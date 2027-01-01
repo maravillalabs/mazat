@@ -1,6 +1,6 @@
 // Smoke-test stored projects, the regular wardrobe contact and the final
 // hair position. This does not claim collision-free motion in every pose.
-import { character, lib, load, out, exportCut, metrics } from "../export.mjs";
+import { character, library, load, out, exportCut, metrics } from "../export.mjs";
 import { instance, fit } from "../mount.mjs";
 import { prepare, compile } from "./build.mjs";
 import { catalog, all, selection } from "./list.mjs";
@@ -20,6 +20,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
 assert.equal(round, "05", "Set MAZAT_HAIR_STUDY=05");
+const lib = library();
 const args = process.argv.slice(2);
 const keys = args.includes("--all") ? all : selection(args);
 const items = wardrobeCatalog(JSON.parse(new TextDecoder().decode(await load("pieces/index.json"))));
@@ -126,14 +127,14 @@ if (!args.includes("--gear")) {
           "AccessorySide",
         ].flatMap((s) => rackEntries(items, s, body).map((o) => o.id))
       : [
-          "Tops-009",
-          "Tops-Fleece",
-          "Tops-Shell",
+          "Tops-Cloud",
+          "Tops-Scout",
+          "Tops-Rally",
           "Outerwear-LoadedCarrier",
           "AccessoryBack-Rucksack",
           "Outerwear-Ghillie",
           "Outerwear-Rain",
-          "Onepiece-117",
+          "Onepiece-Cafe",
           "AccessoryNeck-Gorget",
         ];
     const pieces = args.filter((a) => a.startsWith("only=")).map((a) => a.slice(5));
@@ -165,7 +166,7 @@ if (!args.includes("--gear")) {
   for (const draft of packed) {
     const { key } = draft;
     for (const [group, hat, id, male, len, vol] of [
-      ["cap", "cap", "Tops-Fleece", false, 100, 100],
+      ["cap", "cap", "Tops-Scout", false, 100, 100],
       ["gear", "ach", "Outerwear-LoadedCarrier", true, -100, -100],
       ["pack", "", "AccessoryBack-Rucksack", false, 100, -100],
       ["hood", "", "Outerwear-Ghillie", true, -100, 100],

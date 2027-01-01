@@ -2,7 +2,7 @@ import { stream, syncBounds } from "./fit.js";
 // The base feet are in a flat stance. Platform and heel cuts use a pitched
 // last. Bend the forefoot into the toe box, tapering to zero above the ankle.
 export function fitShoes(model, row, male) {
-  if (!row) return;
+  if (!row || row.last === "neutral") return;
   const cut = (row.family || row.id).slice(6);
   const flat = [
     "001",

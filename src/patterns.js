@@ -1,9 +1,8 @@
 // Keys are part of the saved project format. The default is always the
 // original baked material, including any legacy edits to its dye channels.
 export const printCuts = [
-  "Tops-OCP",
-  "Tops-Uniform",
-  "Bottoms-Bloused",
+  "Tops-Recon",
+  "Bottoms-Recon",
   "Outerwear-Rain",
   "AccessoryBack-Assault",
 ];

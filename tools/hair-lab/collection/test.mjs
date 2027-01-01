@@ -3,12 +3,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { guideFile } from "../../../src/asset-ids.js";
 import { catalog as editor } from "../../../src/detailed/hair/catalog.js";
 import { all, batches, catalog, selection } from "./list.mjs";
 
 process.env.MAZAT_HAIR_STUDY = "05";
 const { design, prepare, compile } = await import("./build.mjs");
-const { character, lib, exportCut, metrics } = await import("../export.mjs");
+const { character, library, exportCut, metrics } = await import("../export.mjs");
 const { readAvatar } = await import("../../../src/avatar.js");
 const { validate } = await import("../../../src/catalog.js");
 const { instance } = await import("../mount.mjs");
@@ -25,7 +28,7 @@ function geometry(h) {
     .update(new Uint32Array(h.faces))
     .digest("hex");
 }
-test("Each editor hair ID has one recipe, including every alternate finish", () => {
+test("Each editor hair ID has one recipe", () => {
   assert.deepEqual(all.map((k) => catalog[k].base).sort(), editor.map((r) => r.id).sort());
   assert.equal(batches.length, 15);
   assert.equal(new Set(batches.flatMap((b) => b.keys)).size, 60);
@@ -40,11 +43,26 @@ test("Each editor hair ID has one recipe, including every alternate finish", () 
     assert.equal(source.parent, catalog[info.parent].base);
     for (const male of [false, true]) {
       const p = character(k, "honey", male);
-      if (!male) assert.equal(p.tints["InnerTop-003.layer"], undefined);
-      const restored = validate(JSON.parse(JSON.stringify(p)), lib);
+      if (!male) assert.equal(p.tints["InnerTop-Rib.layer"], undefined);
+      const restored = validate(JSON.parse(JSON.stringify(p)), library());
       assert.equal(restored.locks.AllHair, info.base);
     }
   }
+});
+
+test("The offline baker reproduces a lock cut and both curl shells without library access", () => {
+  const cwd = new URL("../../../", import.meta.url);
+  const ids = ["AllHair-curtains", "AllHair-high-short", "AllHair-afro-short"];
+  const output = execFileSync(process.execPath, [
+    "--permission",
+    ...["src", "tools", "node_modules", "package.json"].map((dir) => "--allow-fs-read=./" + dir),
+    "tools/bake-hair.mjs", "--hashes", ...ids,
+  ], { cwd, encoding: "utf8" });
+  const expected = ids.map((id) => {
+    const path = "public/library/" + guideFile(id);
+    return createHash("sha256").update(readFileSync(new URL(path, cwd))).digest("hex") + "  " + path;
+  });
+  assert.deepEqual(output.trim().split(/\r?\n/).sort(), expected.sort());
 });
 
 const shapes = new Map();

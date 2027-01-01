@@ -1,7 +1,6 @@
-// Build indexed curl shells directly in Mazat's neutral scalp frame (mm).
-// Run from the project root with node tools/coiled-hair.mjs.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { BufferGeometry, Float32BufferAttribute, Vector3 } from "three";
+// Hair Lab builds these two foundations in Mazat's neutral scalp frame (mm).
+// The cut recipe uses position and UV to build its own topology and normals.
+import { Vector3 } from "three";
 
 const { sin, cos, PI, max, min } = Math;
 const clamp = (x) => max(0, min(1, x));
@@ -10,17 +9,12 @@ function smooth(a, b, x) {
   const t = clamp((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 }
-const cuts = [
-  ["high-short", "Short high top", 1675],
-  ["afro-short", "Short afro", 1694],
-];
-
-function cut([name, label, height]) {
-  const round = name === "afro-short";
+export function curlFoundation(id) {
+  const round = id === "AllHair-afro-short";
+  if (!round && id !== "AllHair-high-short") throw Error("Unknown curl foundation " + id);
+  const height = round ? 1694 : 1675;
   const points = [],
-    normals = [],
-    uv = [],
-    faces = [];
+    uv = [];
   const N = 148,
     M = 62;
   // Close taper, defined temple corners, then a boxed or rounded crown.
@@ -147,7 +141,6 @@ function cut([name, label, height]) {
     // Project the standard hair texture across the entire cut. No
     // curl colour, occlusion or highlights are encoded in the UVs.
     uv.push(0.57 + v.x / 610, smooth(0.22, 0.76, t));
-    normals.push(...axis.toArray());
     points.push(
       ...v.addScaledVector(axis, height).multiplyScalar(0.001).toArray(),
     );
@@ -173,41 +166,8 @@ function cut([name, label, height]) {
         .cross(surface(a, t + 0.001).sub(surface(a, max(0, t - 0.001))))
         .normalize();
       curl(surface(a, t), axis, t);
-      const k = i * N + j,
-        b = i * N + ((j + 1) % N);
-      if (i === M - 1) faces.push(k, b, N * M);
-      else faces.push(k, b, k + N, b, b + N, k + N);
     }
   }
   curl(surface(0, 1), new Vector3(0, 1, 0), 1);
-  const g = new BufferGeometry();
-  g.setAttribute("position", new Float32BufferAttribute(points, 3));
-  g.setIndex(faces);
-  g.computeVertexNormals();
-  const soft = new Vector3();
-  for (let i = 0; i < normals.length; i += 3) {
-    soft
-      .fromArray(normals, i)
-      .lerp(new Vector3().fromArray(g.attributes.normal.array, i), 0.96)
-      .normalize()
-      .toArray(normals, i);
-  }
-  const id = "AllHair-" + name,
-    file = id + ".bin";
-  const bytes = [points, normals, uv].map((a) =>
-    Buffer.from(new Float32Array(a).buffer),
-  );
-  bytes.push(Buffer.from(new Uint16Array(faces).buffer));
-  writeFileSync("public/library/pieces/" + file, Buffer.concat(bytes));
-  return {
-    id,
-    label,
-    slot: "AllHair",
-    shape: { file, n: points.length / 3, count: faces.length, coils: true },
-  };
+  return { pos: new Float32Array(points), uv: new Float32Array(uv) };
 }
-mkdirSync("exports", { recursive: true });
-writeFileSync(
-  "exports/added-coils.json",
-  JSON.stringify(cuts.map(cut), null, 2),
-);

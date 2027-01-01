@@ -164,7 +164,7 @@ function card(item) {
   art.append(img);
   const info = make("span","","info"), chips = make("span","","chips");
   for (const tag of tags[item.id]) chips.append(make("span",tag,group(tag)));
-  info.append(make("small",item.category + (item.legacy ? " · Legacy" : "")),make("strong",item.label),chips);
+  info.append(make("small",item.category),make("strong",item.label),chips);
   open.append(art,info);
   open.onclick = () => { sequence = results; show(sequence.indexOf(item)); };
   const check = make("button",done ? "✓" : "","check");
@@ -205,7 +205,7 @@ function show(index) {
   if (index < 0 || index >= sequence.length) return;
   focused = sequence[index];
   pos = index;
-  $("#type").textContent = [focused.category,focused.fit,focused.legacy && "Legacy"].filter(Boolean).join(" · ");
+  $("#type").textContent = [focused.category,focused.fit].filter(Boolean).join(" · ");
   $("#name").textContent = focused.label;
   $("#id").textContent = [focused.sub,...ids(focused)].filter(Boolean).join(" · ");
   $("#large").src = "/thumb/" + focused.index;

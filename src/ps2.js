@@ -238,7 +238,9 @@ export async function ps2Avatar(bytes, p, imageAt) {
       : /_CLOTH|Body|FaceBrow|Eyeline/.test(name)
         ? 256
         : hair
-          ? 64
+          // A whole haircut shares one atlas. Keep the texel density of
+          // the former individual locks, with the same nearest sampling.
+          ? /_Hair_\d+_HAIR/.test(name) ? 256 : 64
           : face
             ? 192
             : 128;
