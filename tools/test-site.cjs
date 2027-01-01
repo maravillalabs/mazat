@@ -35,9 +35,22 @@ const fs=require("node:fs");
     const url = await page.locator("#content a[download]").getAttribute("href");
     assert.equal(url, "https://github.com/maravillalabs/mazat/releases/latest/download/Mazat.zip");
     if (process.env.MAZAT_URL) {
-      const response = await page.request.head(url);
+      // Library size changes as garments are consolidated. Check the actual
+      // release asset and the link visitors follow instead of a size floor.
+      const latest = await page.request.get("https://api.github.com/repos/maravillalabs/mazat/releases/latest");
+      assert.equal(latest.status(), 200);
+      const release = await latest.json();
+      const revision = release.target_commitish.slice(0, 12);
+      assert.equal(release.tag_name, "studio-" + revision);
+      assert.equal(release.name, "Mazat Studio v" + require("../package.json").version + " · " + revision);
+      const asset = release.assets.find(a => a.name === "Mazat.zip");
+      assert(asset && asset.state === "uploaded" && asset.size > 0);
+      const link = await page.request.head(url, {maxRedirects:0});
+      assert.equal(link.status(), 302);
+      assert.equal(link.headers().location, asset.browser_download_url);
+      const response = await page.request.head(asset.browser_download_url);
       assert.equal(response.status(), 200);
-      assert(Number(response.headers()["content-length"]) > 1000000000);
+      assert.equal(Number(response.headers()["content-length"]), asset.size);
     }
     console.log("Home and desktop link passed");
     await page.keyboard.press("Escape");
