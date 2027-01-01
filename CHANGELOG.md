@@ -2,13 +2,13 @@
 
 ## 1.5.0 — Wardrobe and character improvements
 
-- Rebuilt the clothing and accessory library with improved geometry, textures and fit.
-- Added six new Anime head shapes.
-- Improved facial and body skin textures.
-- Redesigned eyebrows and six iris styles.
-- Added a color spectrum and hex input alongside the existing palettes.
+- Rebuilt the clothing and accessory library with improved geometry, textures and fit. Clothing now is less likely to clip and is more consistent with broader style.
+- Added six new Anime head shapes. Characters now can appear more different.
+- Improved facial and body skin textures for subtle skin tone variety to make skin look less flat.
+- Redesigned eyebrows and iris styles to be higher quality.
 - Improved hair and clothing interactions.
 - Added consistent asset IDs and improved export metadata.
+- Color picker added for any asset that can have color modified.
 
 Older projects may have retired clothing replaced with current equivalents. Review your outfit before saving.
 
